@@ -4,7 +4,7 @@ import re
 import time as _time_mod
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from ..config import Settings
@@ -40,7 +40,7 @@ def default_window(start_date: str | None) -> str:
     default window cheap, so callers need not always specify a date."""
     if start_date:
         return start_date
-    past = datetime.now(timezone.utc) - timedelta(days=_DEFAULT_WINDOW_DAYS)
+    past = datetime.now(UTC) - timedelta(days=_DEFAULT_WINDOW_DAYS)
     return past.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 

@@ -1,3 +1,5 @@
+from datetime import UTC
+
 import httpx
 import pytest
 import respx
@@ -71,9 +73,9 @@ async def test_missing_token_raises():
 
 @respx.mock
 async def test_uses_expires_iso_when_no_expiresin():
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
-    iso = (datetime.now(timezone.utc) + timedelta(seconds=120)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    iso = (datetime.now(UTC) + timedelta(seconds=120)).strftime("%Y-%m-%dT%H:%M:%SZ")
     respx.post(AUTH_URL).mock(
         return_value=httpx.Response(
             200, json={"success": True, "data": {"token": "abc", "expires": iso}}

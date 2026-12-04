@@ -1,5 +1,5 @@
 import time as _time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 import respx
@@ -20,8 +20,8 @@ def test_default_window_passthrough_and_default():
     # empty string is treated as "no date" -> returns a generated default, not ""
     assert default_window("") != ""
     got = default_window(None)
-    parsed = datetime.strptime(got, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    delta = (datetime.now(timezone.utc) - parsed).total_seconds()
+    parsed = datetime.strptime(got, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    delta = (datetime.now(UTC) - parsed).total_seconds()
     assert 29 * 86400 <= delta <= 30 * 86400 + 2  # ~30 days, +2s CI slack
 
 
