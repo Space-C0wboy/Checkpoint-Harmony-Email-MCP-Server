@@ -167,6 +167,8 @@ if your key has access to multiple scopes; discover values with the `scopes_list
 - stdio (default): `uv run checkpoint-harmony-mcp` (or just `checkpoint-harmony-mcp` if installed as a tool)
 - HTTP: `checkpoint-harmony-mcp --transport http --port 8765`
 
+**Behind a reverse proxy or tunnel?** Since fastmcp 4.2.9, an HTTP server bound to `127.0.0.1` or `localhost` answers `421 Misdirected Request` when the `Host` header names another host (and `403` for a foreign `Origin`). If a proxy or tunnel (Caddy, ngrok, Cloudflare Tunnel) forwards its public hostname, allow it: `FASTMCP_HTTP_ALLOWED_HOSTS='["mcp.example.com"]'`.
+
 ## Editor integration
 
 ### Claude Desktop
