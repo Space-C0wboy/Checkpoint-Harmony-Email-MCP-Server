@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Security
 - Exception types are validated and every id is URL-encoded, so a crafted value can no longer send a request to a different API endpoint. URL Reputation and DLP lookups by full URL are now sent with the slashes encoded.
+- A configuration error at startup no longer prints part of the client secret.
 
 ## [0.2.5] - 2026-11-05
 

@@ -5,6 +5,7 @@ import pytest
 import respx
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
+from pydantic import ValidationError
 
 from checkpoint_harmony_mcp.server import build_server
 
@@ -105,3 +106,18 @@ ENC = "..%2Fa%2Fb%3Fc%3D1%23d"
 async def test_ids_are_sent_as_one_path_segment(mcp, api, tool, args, path):
     await mcp.call_tool(tool, args)
     assert sent(api) == [f"{API}/{path}"]
+
+
+# --- credentials ------------------------------------------------------------------
+
+
+def test_startup_error_does_not_echo_the_secret(env, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)  # no .env here
+    monkeypatch.setenv("CHECKPOINT_SECRET", "DUMMY-SECRET-VALUE")
+    # The error text keeps the end of the inputs, so the secret has to be the last one set.
+    for name in ("CHECKPOINT_AUTH_URL", "CHECKPOINT_API_URL", "CHECKPOINT_SCOPE"):
+        monkeypatch.delenv(name)
+    with pytest.raises(ValidationError) as err:
+        build_server()
+    assert "checkpoint_api_url" in str(err.value)
+    assert "SECRET-VALUE" not in str(err.value)
