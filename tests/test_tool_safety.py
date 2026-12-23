@@ -35,7 +35,7 @@ def api():
         router.post(f"{HOST}/auth/external").mock(
             return_value=httpx.Response(200, json={"success": True, "data": {"token": "tok"}})
         )
-        router.route(host="gw.example").mock(
+        router.route(host="gw.example", name="api").mock(
             return_value=httpx.Response(200, json={"responseData": []})
         )
         yield router
@@ -59,6 +59,7 @@ def sent(api) -> list[str]:
         ("exceptions_delete", {"exc_type": "../x", "exc_id": "1"}),
         ("exceptions_get", {"exc_type": "blacklist", "exc_id": ".."}),
         ("events_get_by_id", {"event_id": ".."}),
+        ("events_get_by_id", {"event_id": "."}),
         ("entities_get_by_id", {"entity_id": ""}),
     ],
 )
@@ -106,6 +107,28 @@ ENC = "..%2Fa%2Fb%3Fc%3D1%23d"
 async def test_ids_are_sent_as_one_path_segment(mcp, api, tool, args, path):
     await mcp.call_tool(tool, args)
     assert sent(api) == [f"{API}/{path}"]
+
+
+@pytest.mark.parametrize("count", [1, 2])  # one row and several rows take different code paths
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("events_action", {"event_ids": ["E"], "event_action_name": "quarantine"}),
+        (
+            "entities_action",
+            {"entity_ids": ["N"], "entity_type": "t", "entity_action_name": "quarantine"},
+        ),
+    ],
+)
+async def test_ids_returned_by_an_action_are_encoded_too(mcp, api, tool, args, count):
+    rows = [{"taskId": ID, "entityId": ID}] * count
+    api["api"].mock(
+        side_effect=lambda request: httpx.Response(
+            200, json={"responseData": {} if "/task/" in request.url.path else rows}
+        )
+    )
+    await mcp.call_tool(tool, {**args, "timeout": 0})
+    assert set(sent(api)[1:]) == {f"{API}/task/{ENC}", f"{API}/search/entity/{ENC}"}
 
 
 # --- credentials ------------------------------------------------------------------
