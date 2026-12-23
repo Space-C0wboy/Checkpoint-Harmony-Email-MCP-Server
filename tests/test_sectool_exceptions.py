@@ -92,7 +92,7 @@ async def test_urlrep_delete():
         return_value=httpx.Response(204)
     )
     out = await sx.urlrep_delete(
-        _settings(), exception_type="block-domain", exception_str="evil.example"
+        _settings(), exception_type="block-domain", exception_str="evil.example", confirm=True
     )
     assert out == {}
     import json as _json
@@ -111,7 +111,7 @@ async def test_dlp_delete():
         return_value=httpx.Response(204)
     )
     out = await sx.dlp_delete(
-        _settings(), exception_type="sender_email", exception_str="ok@trusted.com"
+        _settings(), exception_type="sender_email", exception_str="ok@trusted.com", confirm=True
     )
     assert out == {}
     import json as _json
@@ -137,6 +137,7 @@ async def test_urlrep_create_ignores_exception_type_in_fields():
     )
     await sx.urlrep_create(
         _settings(),
+        confirm=True,
         exception_type="allow-url",
         fields={"exception_type": "block-url", "exception_str": "x.example", "comment": "c"},
     )
@@ -159,6 +160,7 @@ async def test_dlp_create():
         _settings(),
         exception_type="sender_email",
         fields={"exception_str": "ok@trusted.com", "comment": "exec"},
+        confirm=True,
     )
     assert route.called
 

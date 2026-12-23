@@ -15,6 +15,7 @@ from ._common import (
     paginate,
     path_segment,
     record_matches,
+    require_confirm,
     wait_for_task,
 )
 
@@ -31,6 +32,9 @@ _EVENT_FIELDS = (
     "entityId",
     "entityLink",
 )
+
+_ACTIONS = ("quarantine", "restore", "dismiss", "severityChange", "senttoadmin")
+_CONFIRM_ACTIONS = ("restore", "dismiss")
 
 
 def _compact_event(event: dict[str, Any]) -> dict[str, Any]:
@@ -199,6 +203,7 @@ async def events_action(
     wait: bool = True,
     timeout: int = 60,
     client: HarmonyClient | None = None,
+    confirm: bool = False,
 ) -> dict[str, Any]:
     """Perform an action on one or more security events. Known verbs:
     ``quarantine``, ``restore``, ``dismiss``, ``severityChange``, ``senttoadmin``.
@@ -208,6 +213,10 @@ async def events_action(
     Waits by default. With multiple ``event_ids`` and ``wait=True`` returns
     ``{tasks:[...], summary:{...}}``; single-ID + wait returns
     ``{taskId, status, finalState, raw}``; ``wait=False`` returns the raw POST result."""
+    if event_action_name not in _ACTIONS:
+        raise HarmonyError("event_action_name must be one of: " + ", ".join(_ACTIONS))
+    if event_action_name in _CONFIRM_ACTIONS:
+        require_confirm(confirm, event_action_name)
     request_data: dict[str, Any] = {
         "eventIds": event_ids,
         "eventActionName": event_action_name,  # scalar enum name
@@ -327,9 +336,10 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
         event_action_param: Any = None,
         wait: bool = True,
         timeout: int = 60,
+        confirm: bool = False,
     ) -> dict[str, Any]:
         """Act on one or more events. Verbs: quarantine, restore, dismiss, severityChange,
-        senttoadmin. For severityChange pass event_action_param as
+        senttoadmin. restore and dismiss need confirm=true. For severityChange pass event_action_param as
         {"newSeverity": "Low|Medium|High|Highest"}. Waits for completion by default
         (multi-ID returns tasks+summary; single-ID returns finalState). wait=false for fire-and-forget."""
         return await events_action(
@@ -340,6 +350,7 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
             wait=wait,
             timeout=timeout,
             client=client,
+            confirm=confirm,
         )
 
     @app.tool(name="events_get_task_status", annotations=READ_ONLY)

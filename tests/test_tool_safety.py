@@ -56,7 +56,7 @@ def sent(api) -> list[str]:
         ("exceptions_get", {"exc_type": "../action/entity", "exc_id": "1"}),
         ("exceptions_create", {"exc_type": "../action/entity", "fields": {}}),
         ("exceptions_update", {"exc_type": "../x", "exc_id": "1", "fields": {}}),
-        ("exceptions_delete", {"exc_type": "../x", "exc_id": "1"}),
+        ("exceptions_delete", {"exc_type": "../x", "exc_id": "1", "confirm": True}),
         ("exceptions_get", {"exc_type": "blacklist", "exc_id": ".."}),
         ("events_get_by_id", {"event_id": ".."}),
         ("events_get_by_id", {"event_id": "."}),
@@ -84,7 +84,7 @@ ENC = "..%2Fa%2Fb%3Fc%3D1%23d"
         ),
         (
             "exceptions_delete",
-            {"exc_type": "blacklist", "exc_id": ID},
+            {"exc_type": "blacklist", "exc_id": ID, "confirm": True},
             f"exceptions/blacklist/delete/{ENC}",
         ),
         ("events_get_by_id", {"event_id": ID}, f"event/{ENC}"),
@@ -174,3 +174,66 @@ async def test_every_tool_declares_whether_it_writes(mcp):
     hints = {n: a.model_dump(by_alias=True) for n, a in tools.items()}
     assert {n for n, h in hints.items() if h["readOnlyHint"]} == READ_ONLY_TOOLS
     assert all(hints[n]["destructiveHint"] for n in set(tools) - READ_ONLY_TOOLS)
+
+
+# --- action allowlist and confirm=true --------------------------------------------
+
+EVENT = {"event_ids": ["E1"], "wait": False}
+ENTITY = {"entity_ids": ["N1"], "entity_type": "office365_emails_email", "wait": False}
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("events_action", {**EVENT, "event_action_name": "purge", "confirm": True}),
+        ("entities_action", {**ENTITY, "entity_action_name": "dismiss", "confirm": True}),
+    ],
+)
+async def test_undocumented_actions_are_refused(mcp, api, tool, args):
+    with pytest.raises(ToolError, match="must be one of"):
+        await mcp.call_tool(tool, args)
+    assert sent(api) == []
+
+
+FIELDS = {"fields": {"exception_str": "x"}}
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("events_action", {**EVENT, "event_action_name": "restore"}),
+        ("events_action", {**EVENT, "event_action_name": "dismiss"}),
+        ("entities_action", {**ENTITY, "entity_action_name": "restore"}),
+        ("exceptions_create", {"exc_type": "Whitelist", **FIELDS}),
+        ("exceptions_update", {"exc_type": "spam_whitelist", "exc_id": "1", **FIELDS}),
+        ("exceptions_delete", {"exc_type": "blacklist", "exc_id": "1"}),
+        ("urlrep_create", {"exception_type": "allow-url", **FIELDS}),
+        ("urlrep_update", {"exception_type": "allow-domain", **FIELDS}),
+        ("urlrep_delete", {"exception_type": "block-url", "exception_str": "x"}),
+        ("dlp_create", {"exception_type": "sender_email", **FIELDS}),
+        ("dlp_update", {"exception_type": "hash", **FIELDS}),
+        ("dlp_delete", {"exception_type": "hash", "exception_str": "x"}),
+    ],
+)
+async def test_risky_writes_need_confirm(mcp, api, tool, args):
+    with pytest.raises(ToolError, match="confirm=true"):
+        await mcp.call_tool(tool, args)
+    assert sent(api) == []
+    await mcp.call_tool(tool, {**args, "confirm": True})
+    assert len(sent(api)) == 1
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("events_action", {**EVENT, "event_action_name": "quarantine"}),
+        ("events_action", {**EVENT, "event_action_name": "severityChange"}),
+        ("events_action", {**EVENT, "event_action_name": "senttoadmin"}),
+        ("entities_action", {**ENTITY, "entity_action_name": "quarantine"}),
+        ("exceptions_create", {"exc_type": "blacklist", **FIELDS}),
+        ("urlrep_create", {"exception_type": "block-domain", **FIELDS}),
+    ],
+)
+async def test_protective_writes_need_no_confirm(mcp, api, tool, args):
+    await mcp.call_tool(tool, args)
+    assert len(sent(api)) == 1

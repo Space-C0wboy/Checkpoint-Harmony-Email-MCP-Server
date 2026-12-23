@@ -39,6 +39,14 @@ READ_ONLY = {"readOnlyHint": True}
 DESTRUCTIVE = {"readOnlyHint": False, "destructiveHint": True}
 
 
+def require_confirm(confirm: bool, action: str) -> None:
+    """Block a call that releases mail, loosens filtering or deletes an entry unless confirmed."""
+    if not confirm:
+        raise HarmonyError(
+            f"{action} was not sent: it needs confirm=true. Check the target with the user first."
+        )
+
+
 def path_segment(value: Any) -> str:
     """Encode an id so it stays one URL path segment and cannot reach another endpoint."""
     text = str(value)

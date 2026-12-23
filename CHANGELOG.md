@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed (breaking)
+- Restore, dismiss, every delete, and creating or updating an exception that lets mail through (`whitelist`, `spam_whitelist`, `allow-url`, `allow-domain`, all DLP types) now need `confirm=true`. `events_action` and `entities_action` accept only the documented action names.
+
 ### Security
 - Exception types are validated and every id is URL-encoded, so a crafted value can no longer send a request to a different API endpoint. URL Reputation and DLP lookups by full URL are now sent with the slashes encoded.
 - A configuration error at startup no longer prints part of the client secret.

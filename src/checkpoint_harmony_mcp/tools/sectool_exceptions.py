@@ -3,7 +3,7 @@ from typing import Any
 from ..client import HarmonyClient
 from ..config import Settings
 from ..errors import HarmonyError
-from ._common import DESTRUCTIVE, READ_ONLY, acquire_client, path_segment
+from ._common import DESTRUCTIVE, READ_ONLY, acquire_client, path_segment, require_confirm
 
 _URLREP_TYPES = ("allow-url", "allow-domain", "block-url", "block-domain")
 _DLP_TYPES = ("hash", "text_content", "sender_email", "recipient_email")
@@ -46,11 +46,14 @@ async def urlrep_create(
     exception_type: str,
     fields: dict[str, Any],
     client: HarmonyClient | None = None,
+    confirm: bool = False,
 ) -> dict[str, Any]:
     """Create a URL-reputation exception. ``fields`` must include ``exception_str``;
     may include ``comment``, ``entity_type``, ``entity_id``, ``file_name``,
     ``created_by_email``, ``is_exclusive``."""
     _validate_type("urlrep", exception_type, _URLREP_TYPES)
+    if exception_type.startswith("allow-"):
+        require_confirm(confirm, f"Creating an exception of type {exception_type}")
     # Validated kwarg wins: drop any caller-supplied "exception_type" in fields so it
     # cannot bypass _validate_type by overriding the path-bearing value.
     request_data = {
@@ -70,10 +73,13 @@ async def urlrep_update(
     exception_type: str,
     fields: dict[str, Any],
     client: HarmonyClient | None = None,
+    confirm: bool = False,
 ) -> dict[str, Any]:
     """Update a URL-reputation exception. ``fields`` must include ``exception_str`` and
     may include ``exception_payload`` (the conditions to overwrite)."""
     _validate_type("urlrep", exception_type, _URLREP_TYPES)
+    if exception_type.startswith("allow-"):
+        require_confirm(confirm, f"Updating an exception of type {exception_type}")
     # Validated kwarg wins: drop any caller-supplied "exception_type" in fields so it
     # cannot bypass _validate_type by overriding the path-bearing value.
     request_data = {
@@ -93,9 +99,11 @@ async def urlrep_delete(
     exception_type: str,
     exception_str: str,
     client: HarmonyClient | None = None,
+    confirm: bool = False,
 ) -> dict[str, Any]:
     """Delete one URL-reputation exception by (type, str)."""
     _validate_type("urlrep", exception_type, _URLREP_TYPES)
+    require_confirm(confirm, "Deleting a urlrep exception")
     async with acquire_client(settings, client) as c:
         return await c.delete(
             "/v1.0/sectool-exceptions/avanan_url/exceptions",
@@ -141,9 +149,12 @@ async def dlp_create(
     exception_type: str,
     fields: dict[str, Any],
     client: HarmonyClient | None = None,
+    confirm: bool = False,
 ) -> dict[str, Any]:
     """Create a DLP exception. ``fields`` must include ``exception_str``."""
     _validate_type("dlp", exception_type, _DLP_TYPES)
+    # Every DLP exception lets matching mail skip DLP, so all types count as allow-type.
+    require_confirm(confirm, f"Creating an exception of type {exception_type}")
     # Validated kwarg wins: drop any caller-supplied "exception_type" in fields so it
     # cannot bypass _validate_type by overriding the path-bearing value.
     request_data = {
@@ -163,10 +174,13 @@ async def dlp_update(
     exception_type: str,
     fields: dict[str, Any],
     client: HarmonyClient | None = None,
+    confirm: bool = False,
 ) -> dict[str, Any]:
     """Update a DLP exception. ``fields`` must include ``exception_str`` and may
     include ``exception_payload`` (the conditions to overwrite)."""
     _validate_type("dlp", exception_type, _DLP_TYPES)
+    # Every DLP exception lets matching mail skip DLP, so all types count as allow-type.
+    require_confirm(confirm, f"Updating an exception of type {exception_type}")
     # Validated kwarg wins: drop any caller-supplied "exception_type" in fields so it
     # cannot bypass _validate_type by overriding the path-bearing value.
     request_data = {
@@ -186,9 +200,11 @@ async def dlp_delete(
     exception_type: str,
     exception_str: str,
     client: HarmonyClient | None = None,
+    confirm: bool = False,
 ) -> dict[str, Any]:
     """Delete one DLP exception by (type, str)."""
     _validate_type("dlp", exception_type, _DLP_TYPES)
+    require_confirm(confirm, "Deleting a dlp exception")
     async with acquire_client(settings, client) as c:
         return await c.delete(
             "/v1.0/sectool-exceptions/avanan_dlp/exceptions",
@@ -216,19 +232,29 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
         return await urlrep_get(settings, exception_type, exception_str, client=client)
 
     @app.tool(name="urlrep_create", annotations=DESTRUCTIVE)
-    async def _u_create(exception_type: str, fields: dict[str, Any]) -> dict[str, Any]:
-        """Create a URL-reputation exception. fields must include exception_str."""
-        return await urlrep_create(settings, exception_type, fields, client=client)
+    async def _u_create(
+        exception_type: str, fields: dict[str, Any], confirm: bool = False
+    ) -> dict[str, Any]:
+        """Create a URL-reputation exception. fields must include exception_str.
+        The allow-* types need confirm=true."""
+        return await urlrep_create(settings, exception_type, fields, client=client, confirm=confirm)
 
     @app.tool(name="urlrep_update", annotations=DESTRUCTIVE)
-    async def _u_update(exception_type: str, fields: dict[str, Any]) -> dict[str, Any]:
-        """Update a URL-reputation exception. fields must include exception_str."""
-        return await urlrep_update(settings, exception_type, fields, client=client)
+    async def _u_update(
+        exception_type: str, fields: dict[str, Any], confirm: bool = False
+    ) -> dict[str, Any]:
+        """Update a URL-reputation exception. fields must include exception_str.
+        The allow-* types need confirm=true."""
+        return await urlrep_update(settings, exception_type, fields, client=client, confirm=confirm)
 
     @app.tool(name="urlrep_delete", annotations=DESTRUCTIVE)
-    async def _u_delete(exception_type: str, exception_str: str) -> dict[str, Any]:
-        """Delete one URL-reputation exception by (type, str)."""
-        return await urlrep_delete(settings, exception_type, exception_str, client=client)
+    async def _u_delete(
+        exception_type: str, exception_str: str, confirm: bool = False
+    ) -> dict[str, Any]:
+        """Delete one URL-reputation exception by (type, str). Needs confirm=true."""
+        return await urlrep_delete(
+            settings, exception_type, exception_str, client=client, confirm=confirm
+        )
 
     # DLP
     @app.tool(name="dlp_list", annotations=READ_ONLY)
@@ -243,16 +269,26 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
         return await dlp_get(settings, exception_type, exception_str, client=client)
 
     @app.tool(name="dlp_create", annotations=DESTRUCTIVE)
-    async def _d_create(exception_type: str, fields: dict[str, Any]) -> dict[str, Any]:
-        """Create a DLP exception. fields must include exception_str."""
-        return await dlp_create(settings, exception_type, fields, client=client)
+    async def _d_create(
+        exception_type: str, fields: dict[str, Any], confirm: bool = False
+    ) -> dict[str, Any]:
+        """Create a DLP exception. fields must include exception_str.
+        Needs confirm=true."""
+        return await dlp_create(settings, exception_type, fields, client=client, confirm=confirm)
 
     @app.tool(name="dlp_update", annotations=DESTRUCTIVE)
-    async def _d_update(exception_type: str, fields: dict[str, Any]) -> dict[str, Any]:
-        """Update a DLP exception. fields must include exception_str."""
-        return await dlp_update(settings, exception_type, fields, client=client)
+    async def _d_update(
+        exception_type: str, fields: dict[str, Any], confirm: bool = False
+    ) -> dict[str, Any]:
+        """Update a DLP exception. fields must include exception_str.
+        Needs confirm=true."""
+        return await dlp_update(settings, exception_type, fields, client=client, confirm=confirm)
 
     @app.tool(name="dlp_delete", annotations=DESTRUCTIVE)
-    async def _d_delete(exception_type: str, exception_str: str) -> dict[str, Any]:
-        """Delete one DLP exception by (type, str)."""
-        return await dlp_delete(settings, exception_type, exception_str, client=client)
+    async def _d_delete(
+        exception_type: str, exception_str: str, confirm: bool = False
+    ) -> dict[str, Any]:
+        """Delete one DLP exception by (type, str). Needs confirm=true."""
+        return await dlp_delete(
+            settings, exception_type, exception_str, client=client, confirm=confirm
+        )

@@ -51,7 +51,10 @@ async def test_create():
         return_value=httpx.Response(200, json={"responseEnvelope": {"responseCode": 0}})
     )
     out = await exceptions.exceptions_create(
-        _settings(), exc_type="Whitelist", fields={"senderEmail": "a@b.com", "comment": "trusted"}
+        _settings(),
+        exc_type="Whitelist",
+        fields={"senderEmail": "a@b.com", "comment": "trusted"},
+        confirm=True,
     )
     assert out["responseEnvelope"]["responseCode"] == 0
     body = route.calls.last.request.read()
@@ -65,7 +68,7 @@ async def test_update():
         return_value=httpx.Response(200, json={"responseEnvelope": {"responseCode": 0}})
     )
     out = await exceptions.exceptions_update(
-        _settings(), exc_type="Whitelist", exc_id="X1", fields={"comment": "updated"}
+        _settings(), exc_type="Whitelist", exc_id="X1", fields={"comment": "updated"}, confirm=True
     )
     assert out["responseEnvelope"]["responseCode"] == 0
     assert b"requestData" in route.calls.last.request.read()
@@ -77,7 +80,9 @@ async def test_delete():
     respx.post(f"{API_URL}/v1.0/exceptions/whitelist/delete/X1").mock(
         return_value=httpx.Response(200, json={"responseEnvelope": {"responseCode": 0}})
     )
-    out = await exceptions.exceptions_delete(_settings(), exc_type="Whitelist", exc_id="X1")
+    out = await exceptions.exceptions_delete(
+        _settings(), exc_type="Whitelist", exc_id="X1", confirm=True
+    )
     assert out["responseEnvelope"]["responseCode"] == 0
 
 
@@ -100,9 +105,7 @@ async def test_exceptions_create_no_scope_in_query_or_body():
         return_value=httpx.Response(200, json={"responseEnvelope": {"responseCode": 0}})
     )
     await exceptions.exceptions_create(
-        _settings(),
-        exc_type="whitelist",
-        fields={"senderEmail": "a@b.com"},
+        _settings(), exc_type="whitelist", fields={"senderEmail": "a@b.com"}, confirm=True
     )
     req = route.calls.last.request
     assert "scope" not in dict(req.url.params)
@@ -119,8 +122,6 @@ async def test_spam_whitelist_path_passes_through():
         return_value=httpx.Response(200, json={"responseEnvelope": {"responseCode": 0}})
     )
     await exceptions.exceptions_create(
-        _settings(),
-        exc_type="SPAM_WHITELIST",
-        fields={"senderEmail": "a@b.com"},
+        _settings(), exc_type="SPAM_WHITELIST", fields={"senderEmail": "a@b.com"}, confirm=True
     )
     assert route.called

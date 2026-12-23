@@ -15,10 +15,14 @@ from ._common import (
     default_window,
     paginate,
     path_segment,
+    require_confirm,
     wait_for_task,
 )
 
 _FILENAME_RE = re.compile(r'filename\*?=("([^"]+)"|([^;]+))', re.IGNORECASE)
+
+_ACTIONS = ("quarantine", "restore")
+_CONFIRM_ACTIONS = ("restore",)
 
 
 def _parse_filename(disposition: str | None, entity_id: str) -> str:
@@ -241,12 +245,17 @@ async def entities_action(
     wait: bool = True,
     timeout: int = 60,
     client: HarmonyClient | None = None,
+    confirm: bool = False,
 ) -> dict[str, Any]:
     """Perform an action (e.g. quarantine, restore) on one or more secured entities.
     ``entity_type`` is required (e.g. ``office365_emails_email``) — it is the
     ``saasEntityType`` of the target entities, returned by entities_query/entities_find.
     Waits by default. Multi-ID + wait returns ``{tasks, summary}``; single-ID + wait
     returns ``{taskId, status, finalState, raw}``."""
+    if entity_action_name not in _ACTIONS:
+        raise HarmonyError("entity_action_name must be one of: " + ", ".join(_ACTIONS))
+    if entity_action_name in _CONFIRM_ACTIONS:
+        require_confirm(confirm, entity_action_name)
     request_data: dict[str, Any] = {
         "entityIds": entity_ids,
         "entityType": entity_type,
@@ -370,8 +379,9 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
         entity_action_param: Any = None,
         wait: bool = True,
         timeout: int = 60,
+        confirm: bool = False,
     ) -> dict[str, Any]:
-        """Quarantine/restore one or more entities. entity_type is required (the entity's
+        """Quarantine/restore one or more entities (restore needs confirm=true). entity_type is required (the entity's
         saasEntityType, e.g. office365_emails_email, from entities_query/entities_find).
         Waits by default; multi-ID returns tasks+summary, single-ID returns finalState."""
         return await entities_action(
@@ -383,4 +393,5 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
             wait=wait,
             timeout=timeout,
             client=client,
+            confirm=confirm,
         )
