@@ -254,7 +254,8 @@ async def entities_action(
     returns ``{taskId, status, finalState, raw}``."""
     if entity_action_name not in _ACTIONS:
         raise HarmonyError("entity_action_name must be one of: " + ", ".join(_ACTIONS))
-    if entity_action_name in _CONFIRM_ACTIONS:
+    # An object can hold more instructions than the checked verb; a plain word cannot.
+    if entity_action_name in _CONFIRM_ACTIONS or isinstance(entity_action_param, (dict, list)):
         require_confirm(confirm, entity_action_name)
     request_data: dict[str, Any] = {
         "entityIds": entity_ids,

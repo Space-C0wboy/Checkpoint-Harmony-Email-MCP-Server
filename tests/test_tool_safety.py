@@ -205,7 +205,16 @@ FIELDS = {"fields": {"exception_str": "x"}}
         ("events_action", {**EVENT, "event_action_name": "dismiss"}),
         ("events_action", {**EVENT, "event_action_name": "severityChange"}),
         ("entities_action", {**ENTITY, "entity_action_name": "restore"}),
+        (
+            "events_action",
+            {**EVENT, "event_action_name": "quarantine", "event_action_param": {"a": 1}},
+        ),
+        (
+            "entities_action",
+            {**ENTITY, "entity_action_name": "quarantine", "entity_action_param": [1]},
+        ),
         ("exceptions_create", {"exc_type": "Whitelist", **FIELDS}),
+        ("exceptions_create", {"exc_type": "spam_whitelist", **FIELDS}),
         ("exceptions_update", {"exc_type": "spam_whitelist", "exc_id": "1", **FIELDS}),
         ("exceptions_update", {"exc_type": "blacklist", "exc_id": "1", **FIELDS}),
         ("exceptions_delete", {"exc_type": "blacklist", "exc_id": "1"}),
@@ -258,3 +267,15 @@ async def test_fields_cannot_name_another_type(mcp, api, tool, args, key):
     with pytest.raises(ToolError, match="may not set"):
         await mcp.call_tool(tool, {**args, "fields": fields, "confirm": True})
     assert sent(api) == []
+
+
+@pytest.mark.parametrize("payload", [{"exceptionType": "x"}, [{"a": {"exc_type": "x"}}]])
+async def test_nested_fields_cannot_name_another_type(mcp, api, payload):
+    args = {"exception_type": "block-url", "fields": {"exception_payload": payload}}
+    with pytest.raises(ToolError, match="may not set"):
+        await mcp.call_tool("urlrep_create", args)
+    assert sent(api) == []
+    # A plain "type" may be a real condition there, so it is sent.
+    args["fields"] = {"exception_payload": {"type": "x"}}
+    await mcp.call_tool("urlrep_create", args)
+    assert len(sent(api)) == 1

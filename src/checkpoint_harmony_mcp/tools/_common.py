@@ -47,14 +47,22 @@ def require_confirm(confirm: bool, action: str) -> None:
         )
 
 
-_TYPE_KEYS = {"exceptiontype", "exctype", "type"}
+_TYPE_KEYS = {"exceptiontype", "exctype"}
 
 
-def reject_type_keys(fields: dict[str, Any]) -> None:
-    """Refuse a second exception type in ``fields``: the checked argument is the only one."""
-    bad = [k for k in fields if re.sub(r"[\W_]", "", k).lower() in _TYPE_KEYS]
-    if bad:
-        raise HarmonyError(f"fields may not set {bad}: use the exception type argument instead")
+def reject_type_keys(fields: Any, also: frozenset[str] = frozenset({"type"})) -> None:
+    """Refuse a second exception type in ``fields``: the checked argument is the only one.
+
+    A plain ``type`` is refused at the top level only; deeper it may be a real condition.
+    """
+    if isinstance(fields, dict):
+        bad = [k for k in fields if re.sub(r"[\W_]", "", k).lower() in _TYPE_KEYS | also]
+        if bad:
+            raise HarmonyError(f"fields may not set {bad}: use the exception type argument instead")
+        fields = list(fields.values())
+    if isinstance(fields, list):
+        for value in fields:
+            reject_type_keys(value, also=frozenset())
 
 
 def path_segment(value: Any) -> str:

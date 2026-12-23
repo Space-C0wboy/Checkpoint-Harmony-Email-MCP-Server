@@ -216,7 +216,8 @@ async def events_action(
     ``{taskId, status, finalState, raw}``; ``wait=False`` returns the raw POST result."""
     if event_action_name not in _ACTIONS:
         raise HarmonyError("event_action_name must be one of: " + ", ".join(_ACTIONS))
-    if event_action_name in _CONFIRM_ACTIONS:
+    # An object can hold more instructions than the checked verb; a plain word cannot.
+    if event_action_name in _CONFIRM_ACTIONS or isinstance(event_action_param, (dict, list)):
         require_confirm(confirm, event_action_name)
     request_data: dict[str, Any] = {
         "eventIds": event_ids,

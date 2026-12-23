@@ -8,7 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed (breaking)
 - Restore, dismiss, `severityChange`, every exception update or delete, and creating an exception that lets mail through (`whitelist`, `spam_whitelist`, `allow-url`, `allow-domain`, all DLP types) now need `confirm=true`. `events_action` and `entities_action` accept only the documented action names.
-- Exception tools refuse a `fields` entry that names the exception type, under any spelling. `exception_type` used to be dropped silently and other spellings were sent on to the API.
+- Exception tools refuse a `fields` entry that names the exception type, in any case or with other separators, nested values included. `exception_type` used to be dropped silently and other spellings were sent on to the API.
 
 ### Security
 - Exception types are validated and every id is URL-encoded, so a crafted value can no longer send a request to a different API endpoint. URL Reputation and DLP lookups by full URL are now sent with the slashes encoded.
