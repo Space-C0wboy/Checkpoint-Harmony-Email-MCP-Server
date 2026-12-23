@@ -3,7 +3,14 @@ from typing import Any
 from ..client import HarmonyClient
 from ..config import Settings
 from ..errors import HarmonyError
-from ._common import DESTRUCTIVE, READ_ONLY, acquire_client, path_segment, require_confirm
+from ._common import (
+    DESTRUCTIVE,
+    READ_ONLY,
+    acquire_client,
+    path_segment,
+    reject_type_keys,
+    require_confirm,
+)
 
 _URLREP_TYPES = ("allow-url", "allow-domain", "block-url", "block-domain")
 _DLP_TYPES = ("hash", "text_content", "sender_email", "recipient_email")
@@ -54,12 +61,8 @@ async def urlrep_create(
     _validate_type("urlrep", exception_type, _URLREP_TYPES)
     if exception_type.startswith("allow-"):
         require_confirm(confirm, f"Creating an exception of type {exception_type}")
-    # Validated kwarg wins: drop any caller-supplied "exception_type" in fields so it
-    # cannot bypass _validate_type by overriding the path-bearing value.
-    request_data = {
-        "exception_type": exception_type,
-        **{k: v for k, v in fields.items() if k != "exception_type"},
-    }
+    reject_type_keys(fields)
+    request_data = {"exception_type": exception_type, **fields}
     async with acquire_client(settings, client) as c:
         return await c.post(
             "/v1.0/sectool-exceptions/avanan_url",
@@ -78,14 +81,9 @@ async def urlrep_update(
     """Update a URL-reputation exception. ``fields`` must include ``exception_str`` and
     may include ``exception_payload`` (the conditions to overwrite)."""
     _validate_type("urlrep", exception_type, _URLREP_TYPES)
-    if exception_type.startswith("allow-"):
-        require_confirm(confirm, f"Updating an exception of type {exception_type}")
-    # Validated kwarg wins: drop any caller-supplied "exception_type" in fields so it
-    # cannot bypass _validate_type by overriding the path-bearing value.
-    request_data = {
-        "exception_type": exception_type,
-        **{k: v for k, v in fields.items() if k != "exception_type"},
-    }
+    require_confirm(confirm, f"Updating an exception of type {exception_type}")
+    reject_type_keys(fields)
+    request_data = {"exception_type": exception_type, **fields}
     async with acquire_client(settings, client) as c:
         return await c.put(
             "/v1.0/sectool-exceptions/avanan_url",
@@ -155,12 +153,8 @@ async def dlp_create(
     _validate_type("dlp", exception_type, _DLP_TYPES)
     # Every DLP exception lets matching mail skip DLP, so all types count as allow-type.
     require_confirm(confirm, f"Creating an exception of type {exception_type}")
-    # Validated kwarg wins: drop any caller-supplied "exception_type" in fields so it
-    # cannot bypass _validate_type by overriding the path-bearing value.
-    request_data = {
-        "exception_type": exception_type,
-        **{k: v for k, v in fields.items() if k != "exception_type"},
-    }
+    reject_type_keys(fields)
+    request_data = {"exception_type": exception_type, **fields}
     async with acquire_client(settings, client) as c:
         return await c.post(
             "/v1.0/sectool-exceptions/avanan_dlp",
@@ -179,14 +173,9 @@ async def dlp_update(
     """Update a DLP exception. ``fields`` must include ``exception_str`` and may
     include ``exception_payload`` (the conditions to overwrite)."""
     _validate_type("dlp", exception_type, _DLP_TYPES)
-    # Every DLP exception lets matching mail skip DLP, so all types count as allow-type.
     require_confirm(confirm, f"Updating an exception of type {exception_type}")
-    # Validated kwarg wins: drop any caller-supplied "exception_type" in fields so it
-    # cannot bypass _validate_type by overriding the path-bearing value.
-    request_data = {
-        "exception_type": exception_type,
-        **{k: v for k, v in fields.items() if k != "exception_type"},
-    }
+    reject_type_keys(fields)
+    request_data = {"exception_type": exception_type, **fields}
     async with acquire_client(settings, client) as c:
         return await c.put(
             "/v1.0/sectool-exceptions/avanan_dlp",
@@ -244,7 +233,7 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
         exception_type: str, fields: dict[str, Any], confirm: bool = False
     ) -> dict[str, Any]:
         """Update a URL-reputation exception. fields must include exception_str.
-        The allow-* types need confirm=true."""
+        Needs confirm=true."""
         return await urlrep_update(settings, exception_type, fields, client=client, confirm=confirm)
 
     @app.tool(name="urlrep_delete", annotations=DESTRUCTIVE)

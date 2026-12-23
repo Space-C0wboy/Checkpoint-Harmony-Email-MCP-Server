@@ -34,7 +34,8 @@ _EVENT_FIELDS = (
 )
 
 _ACTIONS = ("quarantine", "restore", "dismiss", "severityChange", "senttoadmin")
-_CONFIRM_ACTIONS = ("restore", "dismiss")
+# severityChange can bury an event as well as dismiss does, and its current level is not known.
+_CONFIRM_ACTIONS = ("restore", "dismiss", "severityChange")
 
 
 def _compact_event(event: dict[str, Any]) -> dict[str, Any]:
@@ -339,7 +340,8 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
         confirm: bool = False,
     ) -> dict[str, Any]:
         """Act on one or more events. Verbs: quarantine, restore, dismiss, severityChange,
-        senttoadmin. restore and dismiss need confirm=true. For severityChange pass event_action_param as
+        senttoadmin. restore, dismiss and severityChange need
+        confirm=true. For severityChange pass event_action_param as
         {"newSeverity": "Low|Medium|High|Highest"}. Waits for completion by default
         (multi-ID returns tasks+summary; single-ID returns finalState). wait=false for fire-and-forget."""
         return await events_action(

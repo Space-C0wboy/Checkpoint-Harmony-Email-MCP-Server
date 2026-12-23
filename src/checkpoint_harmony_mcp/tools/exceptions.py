@@ -3,7 +3,14 @@ from typing import Any
 from ..client import HarmonyClient
 from ..config import Settings
 from ..errors import HarmonyError
-from ._common import DESTRUCTIVE, READ_ONLY, acquire_client, path_segment, require_confirm
+from ._common import (
+    DESTRUCTIVE,
+    READ_ONLY,
+    acquire_client,
+    path_segment,
+    reject_type_keys,
+    require_confirm,
+)
 
 _TYPES = ("whitelist", "blacklist", "spam_whitelist")
 _ALLOW_TYPES = ("whitelist", "spam_whitelist")
@@ -46,6 +53,7 @@ async def exceptions_create(
     senderDomain, attachmentMd5, subject, comment, actionNeeded, matching flags, etc.).
     Accepted types (case-insensitive): 'whitelist', 'blacklist', 'spam_whitelist'."""
     exc_type = _norm_type(exc_type)
+    reject_type_keys(fields)
     if exc_type in _ALLOW_TYPES:
         require_confirm(confirm, f"Creating an exception of type {exc_type}")
     async with acquire_client(settings, client) as c:
@@ -66,8 +74,8 @@ async def exceptions_update(
 ) -> dict[str, Any]:
     """Update an existing exception by type and ID."""
     exc_type = _norm_type(exc_type)
-    if exc_type in _ALLOW_TYPES:
-        require_confirm(confirm, f"Updating an exception of type {exc_type}")
+    reject_type_keys(fields)
+    require_confirm(confirm, f"Updating an exception of type {exc_type}")
     async with acquire_client(settings, client) as c:
         return await c.put(
             f"/v1.0/exceptions/{exc_type}/{path_segment(exc_id)}",
@@ -119,8 +127,7 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
     async def _exceptions_update(
         exc_type: str, exc_id: str, fields: dict[str, Any], confirm: bool = False
     ) -> dict[str, Any]:
-        """Update an existing exception by type and ID. The two whitelist types
-        need confirm=true."""
+        """Update an existing exception by type and ID. Needs confirm=true."""
         return await exceptions_update(
             settings, exc_type, exc_id, fields, client=client, confirm=confirm
         )

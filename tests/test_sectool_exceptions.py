@@ -79,6 +79,7 @@ async def test_urlrep_update():
     )
     await sx.urlrep_update(
         _settings(),
+        confirm=True,
         exception_type="block-domain",
         fields={"exception_str": "evil.example", "comment": "updated"},
     )
@@ -129,22 +130,20 @@ async def test_urlrep_invalid_type_raises():
 
 
 @respx.mock
-async def test_urlrep_create_ignores_exception_type_in_fields():
+async def test_urlrep_create_refuses_exception_type_in_fields():
     """Caller-supplied exception_type in fields must not override the validated kwarg."""
     _auth()
     route = respx.post(f"{API_URL}/v1.0/sectool-exceptions/avanan_url").mock(
         return_value=httpx.Response(200, json={"responseEnvelope": {"responseCode": 0}})
     )
-    await sx.urlrep_create(
-        _settings(),
-        confirm=True,
-        exception_type="allow-url",
-        fields={"exception_type": "block-url", "exception_str": "x.example", "comment": "c"},
-    )
-    import json as _json
-
-    body = _json.loads(route.calls.last.request.read())
-    assert body["requestData"]["exception_type"] == "allow-url"  # validated kwarg wins
+    with pytest.raises(HarmonyError, match="may not set"):
+        await sx.urlrep_create(
+            _settings(),
+            confirm=True,
+            exception_type="allow-url",
+            fields={"exception_type": "block-url", "exception_str": "x.example", "comment": "c"},
+        )
+    assert not route.called
 
 
 # ---------- DLP ----------

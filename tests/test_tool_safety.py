@@ -79,7 +79,7 @@ ENC = "..%2Fa%2Fb%3Fc%3D1%23d"
         ("exceptions_get", {"exc_type": "blacklist", "exc_id": ID}, f"exceptions/blacklist/{ENC}"),
         (
             "exceptions_update",
-            {"exc_type": "blacklist", "exc_id": ID, "fields": {}},
+            {"exc_type": "blacklist", "exc_id": ID, "fields": {}, "confirm": True},
             f"exceptions/blacklist/{ENC}",
         ),
         (
@@ -203,12 +203,15 @@ FIELDS = {"fields": {"exception_str": "x"}}
     [
         ("events_action", {**EVENT, "event_action_name": "restore"}),
         ("events_action", {**EVENT, "event_action_name": "dismiss"}),
+        ("events_action", {**EVENT, "event_action_name": "severityChange"}),
         ("entities_action", {**ENTITY, "entity_action_name": "restore"}),
         ("exceptions_create", {"exc_type": "Whitelist", **FIELDS}),
         ("exceptions_update", {"exc_type": "spam_whitelist", "exc_id": "1", **FIELDS}),
+        ("exceptions_update", {"exc_type": "blacklist", "exc_id": "1", **FIELDS}),
         ("exceptions_delete", {"exc_type": "blacklist", "exc_id": "1"}),
         ("urlrep_create", {"exception_type": "allow-url", **FIELDS}),
         ("urlrep_update", {"exception_type": "allow-domain", **FIELDS}),
+        ("urlrep_update", {"exception_type": "block-url", **FIELDS}),
         ("urlrep_delete", {"exception_type": "block-url", "exception_str": "x"}),
         ("dlp_create", {"exception_type": "sender_email", **FIELDS}),
         ("dlp_update", {"exception_type": "hash", **FIELDS}),
@@ -227,7 +230,6 @@ async def test_risky_writes_need_confirm(mcp, api, tool, args):
     ("tool", "args"),
     [
         ("events_action", {**EVENT, "event_action_name": "quarantine"}),
-        ("events_action", {**EVENT, "event_action_name": "severityChange"}),
         ("events_action", {**EVENT, "event_action_name": "senttoadmin"}),
         ("entities_action", {**ENTITY, "entity_action_name": "quarantine"}),
         ("exceptions_create", {"exc_type": "blacklist", **FIELDS}),
@@ -237,3 +239,22 @@ async def test_risky_writes_need_confirm(mcp, api, tool, args):
 async def test_protective_writes_need_no_confirm(mcp, api, tool, args):
     await mcp.call_tool(tool, args)
     assert len(sent(api)) == 1
+
+
+@pytest.mark.parametrize("key", ["exception_type", "exceptionType", "EXC_TYPE", "Type"])
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("exceptions_create", {"exc_type": "blacklist"}),
+        ("exceptions_update", {"exc_type": "blacklist", "exc_id": "1"}),
+        ("urlrep_create", {"exception_type": "block-url"}),
+        ("urlrep_update", {"exception_type": "block-url"}),
+        ("dlp_create", {"exception_type": "hash"}),
+        ("dlp_update", {"exception_type": "hash"}),
+    ],
+)
+async def test_fields_cannot_name_another_type(mcp, api, tool, args, key):
+    fields = {"exception_str": "x", "entity_type": "email", key: "allow-url"}
+    with pytest.raises(ToolError, match="may not set"):
+        await mcp.call_tool(tool, {**args, "fields": fields, "confirm": True})
+    assert sent(api) == []

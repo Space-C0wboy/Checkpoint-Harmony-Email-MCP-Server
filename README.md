@@ -75,9 +75,12 @@ Exceptions, URL Reputation, DLP, and Scopes — full parity with the v1.50 API.
   (base64-encoded for transport).
 - **Rate limits enforced client-side:** Anti-Phishing exception writes are paced to
   **1 rps**; URL-Rep + DLP exception writes to **10 rps**, matching the API reference.
-- **`confirm=true` is required** to restore or dismiss, to create or update an exception that
-  lets mail through (`whitelist`, `spam_whitelist`, `allow-url`, `allow-domain`, every DLP
-  type), and for every delete. Without it the call is refused and nothing is sent.
+- **`confirm=true` is required** to restore, dismiss or change an event's severity, to create
+  an exception that lets mail through (`whitelist`, `spam_whitelist`, `allow-url`,
+  `allow-domain`, every DLP type), and for every exception update or delete. Without it the
+  call is refused and nothing is sent.
+- **`fields`** may not name the exception type (`exception_type`, `exceptionType`, `type`, in
+  any case); the call is refused. Use the tool's own type argument.
 - **`events_action` verbs:** `quarantine`, `restore`, `dismiss`, `severityChange`
   (param `{"newSeverity": "Low|Medium|High|Highest"}`), `senttoadmin`. `entities_action` accepts `quarantine` and `restore`.
   Any other name is refused.
