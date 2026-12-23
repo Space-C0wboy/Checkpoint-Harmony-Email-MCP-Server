@@ -235,7 +235,7 @@ multiple scopes — the server will list the available values in an error if so.
 ## Example prompts
 
 - *"How many phishing emails did we get today?"* → `events_query` with `count_only`.
-- *"Find the email from `scdc205@proton.me` to me on June 4th."* → `entities_find`.
+- *"Find the email from `sender@example.com` to me on June 4th."* → `entities_find`.
 - *"Quarantine event `<id>`, then restore it."* → `events_action` (quarantine → restore).
 - *"Block the sender `bad@example.com`."* / *"Remove that block."* → `exceptions_create` / `exceptions_delete`.
 - *"Show me the full detail for entity `<id>`."* → `entities_get_by_id`.
