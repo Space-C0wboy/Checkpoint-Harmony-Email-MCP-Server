@@ -11,6 +11,9 @@ All notable changes to this project are documented here. The format is based on
 - A configuration error at startup no longer prints part of the client secret.
 - Every tool now carries MCP `readOnlyHint` / `destructiveHint` annotations, so clients can tell reads from writes.
 
+### CI
+- Releases are tested and built in a job without publishing rights. Actions are pinned to full commit SHAs, and twine, uv and the build backend to exact versions.
+
 ## [0.2.5] - 2026-11-05
 
 ### Changed
