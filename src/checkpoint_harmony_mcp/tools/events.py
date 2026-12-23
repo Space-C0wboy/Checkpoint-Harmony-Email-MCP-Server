@@ -11,6 +11,7 @@ from ._common import (
     default_window,
     normalize_task_status,
     paginate,
+    path_segment,
     record_matches,
     wait_for_task,
 )
@@ -43,7 +44,7 @@ async def events_get_by_id(
 ) -> dict[str, Any]:
     """Retrieve a single security event by its Email Security event ID."""
     async with acquire_client(settings, client) as c:
-        return await c.get(f"/v1.0/event/{event_id}")
+        return await c.get(f"/v1.0/event/{path_segment(event_id)}")
 
 
 async def events_query(
@@ -229,7 +230,7 @@ async def events_action(
         final_state = None
         settled = False
         if entity_id:
-            ent = await c.get(f"/v1.0/search/entity/{entity_id}")
+            ent = await c.get(f"/v1.0/search/entity/{path_segment(entity_id)}")
             row = (ent.get("responseData") or [{}])[0]
             info = row.get("entityInfo") or {}
             payload = row.get("entityPayload") or {}
@@ -257,7 +258,7 @@ async def events_get_task_status(
     """Get the normalized status of an action task (derived from inner action statuses;
     the upstream outer status lags). Returns {status, message, actions, raw}."""
     async with acquire_client(settings, client) as c:
-        return normalize_task_status(await c.get(f"/v1.0/task/{task_id}"))
+        return normalize_task_status(await c.get(f"/v1.0/task/{path_segment(task_id)}"))
 
 
 def register(app, settings: Settings, client: HarmonyClient | None = None) -> None:

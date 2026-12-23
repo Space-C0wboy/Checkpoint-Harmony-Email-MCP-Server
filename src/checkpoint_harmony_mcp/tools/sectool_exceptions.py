@@ -3,7 +3,7 @@ from typing import Any
 from ..client import HarmonyClient
 from ..config import Settings
 from ..errors import HarmonyError
-from ._common import acquire_client
+from ._common import acquire_client, path_segment
 
 _URLREP_TYPES = ("allow-url", "allow-domain", "block-url", "block-domain")
 _DLP_TYPES = ("hash", "text_content", "sender_email", "recipient_email")
@@ -37,7 +37,7 @@ async def urlrep_get(
     _validate_type("urlrep", exception_type, _URLREP_TYPES)
     async with acquire_client(settings, client) as c:
         return await c.get(
-            f"/v1.0/sectool-exceptions/avanan_url/exceptions/{exception_type}/{exception_str}"
+            f"/v1.0/sectool-exceptions/avanan_url/exceptions/{exception_type}/{path_segment(exception_str)}"
         )
 
 
@@ -132,7 +132,7 @@ async def dlp_get(
     _validate_type("dlp", exception_type, _DLP_TYPES)
     async with acquire_client(settings, client) as c:
         return await c.get(
-            f"/v1.0/sectool-exceptions/avanan_dlp/exceptions/{exception_type}/{exception_str}"
+            f"/v1.0/sectool-exceptions/avanan_dlp/exceptions/{exception_type}/{path_segment(exception_str)}"
         )
 
 

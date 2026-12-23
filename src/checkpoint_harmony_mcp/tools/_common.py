@@ -6,8 +6,10 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 from ..config import Settings
+from ..errors import HarmonyError
 
 if TYPE_CHECKING:
     from ..client import HarmonyClient
@@ -29,6 +31,14 @@ async def acquire_client(
     else:
         async with HarmonyClient(settings) as owned:
             yield owned
+
+
+def path_segment(value: Any) -> str:
+    """Encode an id so it stays one URL path segment and cannot reach another endpoint."""
+    text = str(value)
+    if text in ("", ".", ".."):  # quote() leaves dots alone and the URL would be normalised
+        raise HarmonyError(f"{text!r} is not a valid id")
+    return quote(text, safe="")
 
 
 _DEFAULT_WINDOW_DAYS = 30
@@ -165,7 +175,7 @@ async def wait_for_task(client, task_id, timeout=60, interval=5):
     seconds. Returns the normalized status dict; sets ``timedOut`` True on timeout."""
     elapsed = 0
     while True:
-        norm = normalize_task_status(await client.get(f"/v1.0/task/{task_id}"))
+        norm = normalize_task_status(await client.get(f"/v1.0/task/{path_segment(task_id)}"))
         if norm["status"] in ("completed", "failed"):
             return norm
         if elapsed >= timeout:
@@ -195,7 +205,7 @@ async def aggregate_action_results(
         final_state = None
         if eid:
             try:
-                ent = await client.get(f"/v1.0/search/entity/{eid}")
+                ent = await client.get(f"/v1.0/search/entity/{path_segment(eid)}")
                 ent_row = (ent.get("responseData") or [{}])[0]
                 info = ent_row.get("entityInfo") or {}
                 payload = ent_row.get("entityPayload") or {}

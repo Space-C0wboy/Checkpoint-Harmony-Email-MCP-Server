@@ -12,6 +12,7 @@ from ._common import (
     apply_view,
     default_window,
     paginate,
+    path_segment,
     wait_for_task,
 )
 
@@ -57,7 +58,7 @@ async def entities_get_by_id(
 ) -> dict[str, Any]:
     """Retrieve all details for a secured entity (email/file/message) by its entity ID."""
     async with acquire_client(settings, client) as c:
-        return await c.get(f"/v1.0/search/entity/{entity_id}")
+        return await c.get(f"/v1.0/search/entity/{path_segment(entity_id)}")
 
 
 async def entities_download(
@@ -71,7 +72,9 @@ async def entities_download(
     unmodified original message; default ``False`` adds Check Point visibility headers."""
     params = {"original": "true"} if original else None
     async with acquire_client(settings, client) as c:
-        content, headers = await c.get_bytes(f"/v1.0/download/entity/{entity_id}", params=params)
+        content, headers = await c.get_bytes(
+            f"/v1.0/download/entity/{path_segment(entity_id)}", params=params
+        )
     return {
         "filename": _parse_filename(headers.get("Content-Disposition"), entity_id),
         "contentType": headers.get("Content-Type", "application/octet-stream"),
@@ -169,7 +172,7 @@ async def entities_find(
     # entity_id-only: a direct lookup beats a filtered search.
     if entity_id and not any([message_id, sender, recipient, subject_contains]):
         async with acquire_client(settings, client) as c:
-            resp = await c.get(f"/v1.0/search/entity/{entity_id}")
+            resp = await c.get(f"/v1.0/search/entity/{path_segment(entity_id)}")
         rows = resp.get("responseData") or []
         matches = rows if full else [_compact_entity(r) for r in rows]
         return {
@@ -266,7 +269,7 @@ async def entities_action(
         norm = await wait_for_task(c, task_id, timeout=timeout)
         final_state = None
         if entity_id:
-            ent = await c.get(f"/v1.0/search/entity/{entity_id}")
+            ent = await c.get(f"/v1.0/search/entity/{path_segment(entity_id)}")
             row = (ent.get("responseData") or [{}])[0]
             info = row.get("entityInfo") or {}
             payload = row.get("entityPayload") or {}

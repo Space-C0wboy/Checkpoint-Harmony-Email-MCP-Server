@@ -1,0 +1,107 @@
+"""Safety rails checked the way a caller meets them: through an MCP client on the full server."""
+
+import httpx
+import pytest
+import respx
+from fastmcp import Client
+from fastmcp.exceptions import ToolError
+
+from checkpoint_harmony_mcp.server import build_server
+
+HOST = "https://gw.example"
+API = "/app/hec-api/v1.0"
+
+
+@pytest.fixture
+def env(monkeypatch):
+    monkeypatch.setenv("CHECKPOINT_CLIENT_ID", "cid")
+    monkeypatch.setenv("CHECKPOINT_SECRET", "sec")
+    monkeypatch.setenv("CHECKPOINT_SCOPE", "s1")
+    monkeypatch.setenv("CHECKPOINT_AUTH_URL", f"{HOST}/auth/external")
+    monkeypatch.setenv("CHECKPOINT_API_URL", f"{HOST}/app/hec-api")
+
+
+@pytest.fixture
+async def mcp(env):
+    async with Client(build_server()) as client:
+        yield client
+
+
+@pytest.fixture
+def api():
+    """Answers everything; ``api.calls`` minus the token request is what reached the API."""
+    with respx.mock(assert_all_called=False) as router:
+        router.post(f"{HOST}/auth/external").mock(
+            return_value=httpx.Response(200, json={"success": True, "data": {"token": "tok"}})
+        )
+        router.route(host="gw.example").mock(
+            return_value=httpx.Response(200, json={"responseData": []})
+        )
+        yield router
+
+
+def sent(api) -> list[str]:
+    raw = [c.request.url.raw_path.decode() for c in api.calls]
+    return [p for p in raw if p != "/auth/external"]
+
+
+# --- ids and types stay inside their own URL segment ------------------------------
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("exceptions_list", {"exc_type": "../action/entity"}),
+        ("exceptions_get", {"exc_type": "../action/entity", "exc_id": "1"}),
+        ("exceptions_create", {"exc_type": "../action/entity", "fields": {}}),
+        ("exceptions_update", {"exc_type": "../x", "exc_id": "1", "fields": {}}),
+        ("exceptions_delete", {"exc_type": "../x", "exc_id": "1"}),
+        ("exceptions_get", {"exc_type": "blacklist", "exc_id": ".."}),
+        ("events_get_by_id", {"event_id": ".."}),
+        ("entities_get_by_id", {"entity_id": ""}),
+    ],
+)
+async def test_unsafe_path_values_are_refused(mcp, api, tool, args):
+    with pytest.raises(ToolError, match="must be one of|not a valid id"):
+        await mcp.call_tool(tool, args)
+    assert sent(api) == []
+
+
+ID = "../a/b?c=1#d"
+ENC = "..%2Fa%2Fb%3Fc%3D1%23d"
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "path"),
+    [
+        ("exceptions_get", {"exc_type": "blacklist", "exc_id": ID}, f"exceptions/blacklist/{ENC}"),
+        (
+            "exceptions_update",
+            {"exc_type": "blacklist", "exc_id": ID, "fields": {}},
+            f"exceptions/blacklist/{ENC}",
+        ),
+        (
+            "exceptions_delete",
+            {"exc_type": "blacklist", "exc_id": ID},
+            f"exceptions/blacklist/delete/{ENC}",
+        ),
+        ("events_get_by_id", {"event_id": ID}, f"event/{ENC}"),
+        ("events_get_task_status", {"task_id": ID}, f"task/{ENC}"),
+        ("entities_get_by_id", {"entity_id": ID}, f"search/entity/{ENC}"),
+        ("entities_find", {"entity_id": ID}, f"search/entity/{ENC}"),
+        ("entities_download", {"entity_id": ID}, f"download/entity/{ENC}"),
+        (
+            "urlrep_get",
+            {"exception_type": "block-url", "exception_str": ID},
+            f"sectool-exceptions/avanan_url/exceptions/block-url/{ENC}",
+        ),
+        (
+            "dlp_get",
+            {"exception_type": "hash", "exception_str": ID},
+            f"sectool-exceptions/avanan_dlp/exceptions/hash/{ENC}",
+        ),
+    ],
+)
+async def test_ids_are_sent_as_one_path_segment(mcp, api, tool, args, path):
+    await mcp.call_tool(tool, args)
+    assert sent(api) == [f"{API}/{path}"]

@@ -2,11 +2,17 @@ from typing import Any
 
 from ..client import HarmonyClient
 from ..config import Settings
-from ._common import acquire_client
+from ..errors import HarmonyError
+from ._common import acquire_client, path_segment
+
+_TYPES = ("whitelist", "blacklist", "spam_whitelist")
 
 
 def _norm_type(exc_type: str) -> str:
-    return exc_type.strip().lower()
+    exc_type = exc_type.strip().lower()
+    if exc_type not in _TYPES:
+        raise HarmonyError("exc_type must be one of: " + ", ".join(_TYPES))
+    return exc_type
 
 
 async def exceptions_list(
@@ -25,7 +31,7 @@ async def exceptions_get(
     """Get a single exception by type and ID."""
     exc_type = _norm_type(exc_type)
     async with acquire_client(settings, client) as c:
-        return await c.get(f"/v1.0/exceptions/{exc_type}/{exc_id}")
+        return await c.get(f"/v1.0/exceptions/{exc_type}/{path_segment(exc_id)}")
 
 
 async def exceptions_create(
@@ -57,7 +63,7 @@ async def exceptions_update(
     exc_type = _norm_type(exc_type)
     async with acquire_client(settings, client) as c:
         return await c.put(
-            f"/v1.0/exceptions/{exc_type}/{exc_id}",
+            f"/v1.0/exceptions/{exc_type}/{path_segment(exc_id)}",
             json={"requestData": fields},
             bucket="exceptions_ap",
         )
@@ -70,7 +76,7 @@ async def exceptions_delete(
     exc_type = _norm_type(exc_type)
     async with acquire_client(settings, client) as c:
         return await c.post(
-            f"/v1.0/exceptions/{exc_type}/delete/{exc_id}",
+            f"/v1.0/exceptions/{exc_type}/delete/{path_segment(exc_id)}",
             bucket="exceptions_ap",
         )
 
