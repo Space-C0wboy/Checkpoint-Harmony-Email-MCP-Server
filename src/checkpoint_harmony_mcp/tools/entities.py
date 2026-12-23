@@ -7,6 +7,8 @@ from ..client import HarmonyClient
 from ..config import Settings
 from ..errors import HarmonyError
 from ._common import (
+    DESTRUCTIVE,
+    READ_ONLY,
     acquire_client,
     aggregate_action_results,
     apply_view,
@@ -291,18 +293,18 @@ async def entities_action(
 
 
 def register(app, settings: Settings, client: HarmonyClient | None = None) -> None:
-    @app.tool(name="entities_get_by_id")
+    @app.tool(name="entities_get_by_id", annotations=READ_ONLY)
     async def _entities_get_by_id(entity_id: str) -> dict[str, Any]:
         """Retrieve all details for a secured entity (email/file/message) by its entity ID."""
         return await entities_get_by_id(settings, entity_id, client=client)
 
-    @app.tool(name="entities_download")
+    @app.tool(name="entities_download", annotations=READ_ONLY)
     async def _entities_download(entity_id: str, original: bool = False) -> dict[str, Any]:
         """Download an entity (email) as .eml. Returns {filename, contentType, sizeBytes,
         base64}. original=True for the unmodified message."""
         return await entities_download(settings, entity_id, original=original, client=client)
 
-    @app.tool(name="entities_query")
+    @app.tool(name="entities_query", annotations=READ_ONLY)
     async def _entities_query(
         entity_filter: dict[str, Any],
         extended_filter: list[dict[str, Any]] | None = None,
@@ -327,7 +329,7 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
             client=client,
         )
 
-    @app.tool(name="entities_find")
+    @app.tool(name="entities_find", annotations=READ_ONLY)
     async def _entities_find(
         message_id: str | None = None,
         sender: str | None = None,
@@ -360,7 +362,7 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
             client=client,
         )
 
-    @app.tool(name="entities_action")
+    @app.tool(name="entities_action", annotations=DESTRUCTIVE)
     async def _entities_action(
         entity_ids: list[str],
         entity_type: str,

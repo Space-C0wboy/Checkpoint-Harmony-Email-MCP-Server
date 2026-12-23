@@ -3,7 +3,7 @@ from typing import Any
 from ..client import HarmonyClient
 from ..config import Settings
 from ..errors import HarmonyError
-from ._common import acquire_client, path_segment
+from ._common import DESTRUCTIVE, READ_ONLY, acquire_client, path_segment
 
 _TYPES = ("whitelist", "blacklist", "spam_whitelist")
 
@@ -82,32 +82,32 @@ async def exceptions_delete(
 
 
 def register(app, settings: Settings, client: HarmonyClient | None = None) -> None:
-    @app.tool(name="exceptions_list")
+    @app.tool(name="exceptions_list", annotations=READ_ONLY)
     async def _exceptions_list(exc_type: str) -> dict[str, Any]:
         """List exceptions of a given type ('whitelist'/'blacklist'/'spam_whitelist',
         case-insensitive)."""
         return await exceptions_list(settings, exc_type, client=client)
 
-    @app.tool(name="exceptions_get")
+    @app.tool(name="exceptions_get", annotations=READ_ONLY)
     async def _exceptions_get(exc_type: str, exc_id: str) -> dict[str, Any]:
         """Get a single exception by type and ID."""
         return await exceptions_get(settings, exc_type, exc_id, client=client)
 
-    @app.tool(name="exceptions_create")
+    @app.tool(name="exceptions_create", annotations=DESTRUCTIVE)
     async def _exceptions_create(exc_type: str, fields: dict[str, Any]) -> dict[str, Any]:
         """Create an exception. fields holds body fields (senderEmail, senderDomain,
         attachmentMd5, subject, comment, actionNeeded, matching flags, etc.). Types
         (case-insensitive): whitelist, blacklist, spam_whitelist."""
         return await exceptions_create(settings, exc_type, fields, client=client)
 
-    @app.tool(name="exceptions_update")
+    @app.tool(name="exceptions_update", annotations=DESTRUCTIVE)
     async def _exceptions_update(
         exc_type: str, exc_id: str, fields: dict[str, Any]
     ) -> dict[str, Any]:
         """Update an existing exception by type and ID."""
         return await exceptions_update(settings, exc_type, exc_id, fields, client=client)
 
-    @app.tool(name="exceptions_delete")
+    @app.tool(name="exceptions_delete", annotations=DESTRUCTIVE)
     async def _exceptions_delete(exc_type: str, exc_id: str) -> dict[str, Any]:
         """Delete an exception by type and ID."""
         return await exceptions_delete(settings, exc_type, exc_id, client=client)

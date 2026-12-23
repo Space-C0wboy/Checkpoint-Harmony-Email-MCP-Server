@@ -121,3 +121,33 @@ def test_startup_error_does_not_echo_the_secret(env, monkeypatch, tmp_path):
         build_server()
     assert "checkpoint_api_url" in str(err.value)
     assert "SECRET-VALUE" not in str(err.value)
+
+
+# --- every tool is classified -----------------------------------------------------
+
+# A new tool must be added here deliberately, otherwise it has to be labelled as a write.
+READ_ONLY_TOOLS = {
+    "dlp_get",
+    "dlp_list",
+    "entities_download",
+    "entities_find",
+    "entities_get_by_id",
+    "entities_query",
+    "events_find",
+    "events_get_by_id",
+    "events_get_task_status",
+    "events_query",
+    "exceptions_get",
+    "exceptions_list",
+    "scopes_list",
+    "urlrep_get",
+    "urlrep_list",
+}
+
+
+async def test_every_tool_declares_whether_it_writes(mcp):
+    tools = {t.name: t.annotations for t in await mcp.list_tools()}
+    assert sorted(n for n, a in tools.items() if a is None) == []
+    hints = {n: a.model_dump(by_alias=True) for n, a in tools.items()}
+    assert {n for n, h in hints.items() if h["readOnlyHint"]} == READ_ONLY_TOOLS
+    assert all(hints[n]["destructiveHint"] for n in set(tools) - READ_ONLY_TOOLS)

@@ -33,6 +33,12 @@ async def acquire_client(
             yield owned
 
 
+# MCP tool annotations. Every write here releases, removes or overwrites something, or changes
+# what gets filtered, so all of them count as destructive.
+READ_ONLY = {"readOnlyHint": True}
+DESTRUCTIVE = {"readOnlyHint": False, "destructiveHint": True}
+
+
 def path_segment(value: Any) -> str:
     """Encode an id so it stays one URL path segment and cannot reach another endpoint."""
     text = str(value)

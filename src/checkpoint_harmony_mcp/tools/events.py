@@ -4,6 +4,8 @@ from ..client import HarmonyClient
 from ..config import Settings
 from ..errors import HarmonyError
 from ._common import (
+    DESTRUCTIVE,
+    READ_ONLY,
     acquire_client,
     aggregate_action_results,
     apply_view,
@@ -262,12 +264,12 @@ async def events_get_task_status(
 
 
 def register(app, settings: Settings, client: HarmonyClient | None = None) -> None:
-    @app.tool(name="events_get_by_id")
+    @app.tool(name="events_get_by_id", annotations=READ_ONLY)
     async def _events_get_by_id(event_id: str) -> dict[str, Any]:
         """Retrieve a single security event by its Email Security event ID."""
         return await events_get_by_id(settings, event_id, client=client)
 
-    @app.tool(name="events_query")
+    @app.tool(name="events_query", annotations=READ_ONLY)
     async def _events_query(
         filters: dict[str, Any],
         limit: int = 25,
@@ -288,7 +290,7 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
             client=client,
         )
 
-    @app.tool(name="events_find")
+    @app.tool(name="events_find", annotations=READ_ONLY)
     async def _events_find(
         sender: str | None = None,
         text_contains: str | None = None,
@@ -318,7 +320,7 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
             client=client,
         )
 
-    @app.tool(name="events_action")
+    @app.tool(name="events_action", annotations=DESTRUCTIVE)
     async def _events_action(
         event_ids: list[str],
         event_action_name: str,
@@ -340,7 +342,7 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
             client=client,
         )
 
-    @app.tool(name="events_get_task_status")
+    @app.tool(name="events_get_task_status", annotations=READ_ONLY)
     async def _events_get_task_status(task_id: str) -> dict[str, Any]:
         """Normalized status of an action task ({status, message, actions, raw})."""
         return await events_get_task_status(settings, task_id, client=client)

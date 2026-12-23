@@ -3,7 +3,7 @@ from typing import Any
 from ..client import HarmonyClient
 from ..config import Settings
 from ..errors import HarmonyError
-from ._common import acquire_client, path_segment
+from ._common import DESTRUCTIVE, READ_ONLY, acquire_client, path_segment
 
 _URLREP_TYPES = ("allow-url", "allow-domain", "block-url", "block-domain")
 _DLP_TYPES = ("hash", "text_content", "sender_email", "recipient_email")
@@ -204,55 +204,55 @@ async def dlp_delete(
 
 def register(app, settings: Settings, client: HarmonyClient | None = None) -> None:
     # URL Reputation
-    @app.tool(name="urlrep_list")
+    @app.tool(name="urlrep_list", annotations=READ_ONLY)
     async def _u_list(exception_type: str) -> dict[str, Any]:
         """List URL-reputation exceptions for one type
         (allow-url | allow-domain | block-url | block-domain)."""
         return await urlrep_list(settings, exception_type, client=client)
 
-    @app.tool(name="urlrep_get")
+    @app.tool(name="urlrep_get", annotations=READ_ONLY)
     async def _u_get(exception_type: str, exception_str: str) -> dict[str, Any]:
         """Get a single URL-reputation exception."""
         return await urlrep_get(settings, exception_type, exception_str, client=client)
 
-    @app.tool(name="urlrep_create")
+    @app.tool(name="urlrep_create", annotations=DESTRUCTIVE)
     async def _u_create(exception_type: str, fields: dict[str, Any]) -> dict[str, Any]:
         """Create a URL-reputation exception. fields must include exception_str."""
         return await urlrep_create(settings, exception_type, fields, client=client)
 
-    @app.tool(name="urlrep_update")
+    @app.tool(name="urlrep_update", annotations=DESTRUCTIVE)
     async def _u_update(exception_type: str, fields: dict[str, Any]) -> dict[str, Any]:
         """Update a URL-reputation exception. fields must include exception_str."""
         return await urlrep_update(settings, exception_type, fields, client=client)
 
-    @app.tool(name="urlrep_delete")
+    @app.tool(name="urlrep_delete", annotations=DESTRUCTIVE)
     async def _u_delete(exception_type: str, exception_str: str) -> dict[str, Any]:
         """Delete one URL-reputation exception by (type, str)."""
         return await urlrep_delete(settings, exception_type, exception_str, client=client)
 
     # DLP
-    @app.tool(name="dlp_list")
+    @app.tool(name="dlp_list", annotations=READ_ONLY)
     async def _d_list(exception_type: str) -> dict[str, Any]:
         """List DLP exceptions for one type
         (hash | text_content | sender_email | recipient_email)."""
         return await dlp_list(settings, exception_type, client=client)
 
-    @app.tool(name="dlp_get")
+    @app.tool(name="dlp_get", annotations=READ_ONLY)
     async def _d_get(exception_type: str, exception_str: str) -> dict[str, Any]:
         """Get a single DLP exception."""
         return await dlp_get(settings, exception_type, exception_str, client=client)
 
-    @app.tool(name="dlp_create")
+    @app.tool(name="dlp_create", annotations=DESTRUCTIVE)
     async def _d_create(exception_type: str, fields: dict[str, Any]) -> dict[str, Any]:
         """Create a DLP exception. fields must include exception_str."""
         return await dlp_create(settings, exception_type, fields, client=client)
 
-    @app.tool(name="dlp_update")
+    @app.tool(name="dlp_update", annotations=DESTRUCTIVE)
     async def _d_update(exception_type: str, fields: dict[str, Any]) -> dict[str, Any]:
         """Update a DLP exception. fields must include exception_str."""
         return await dlp_update(settings, exception_type, fields, client=client)
 
-    @app.tool(name="dlp_delete")
+    @app.tool(name="dlp_delete", annotations=DESTRUCTIVE)
     async def _d_delete(exception_type: str, exception_str: str) -> dict[str, Any]:
         """Delete one DLP exception by (type, str)."""
         return await dlp_delete(settings, exception_type, exception_str, client=client)
