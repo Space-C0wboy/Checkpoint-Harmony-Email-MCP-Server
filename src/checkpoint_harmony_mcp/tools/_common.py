@@ -2,6 +2,7 @@ import asyncio
 import json
 import re
 import time as _time_mod
+from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -207,6 +208,21 @@ async def paginate(client, path, request_data, max_records):
             break
         rd = {**request_data, "scrollId": scroll}
     return records, envelope, truncated
+
+
+async def count_histogram(client, path, request_data, key):
+    """Count records by ``key(record)`` over up to 500 records. ``recordsNumber`` is the
+    total for the whole query, so ``truncated`` is set when the histogram covers less."""
+    records, envelope, truncated = await paginate(client, path, request_data, _MAX_RECORDS_CAP)
+    total = envelope.get("recordsNumber")
+    out = {
+        "recordsNumber": total,
+        "histogram": dict(Counter(key(r) or "unknown" for r in records)),
+        "histogramSampleSize": len(records),
+    }
+    if truncated or (isinstance(total, int) and len(records) < total):
+        out["truncated"] = True
+    return out
 
 
 async def wait_for_task(client, task_id, timeout=60, interval=5):

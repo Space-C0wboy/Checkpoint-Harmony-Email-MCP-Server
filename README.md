@@ -55,7 +55,9 @@ Exceptions, URL Reputation, DLP, and Scopes — full parity with the v1.50 API.
 
 - **Query tools** (`events_query`, `entities_query`) return a compact summary of up to
   `limit` records (default 25). Use `max_records` (cap 500) to auto-paginate, `count_only`
-  for a `{recordsNumber, histogram}` triage view, or `full=true` for raw objects.
+  for a `{recordsNumber, histogram, histogramSampleSize}` triage view, or `full=true` for
+  raw objects. `recordsNumber` is the full total; the histogram covers at most 500 records,
+  and `truncated: true` marks a partial one.
   `events_query` requires a date range (`startDate`).
 - **Find tools** (`events_find`, `entities_find`) locate a specific message/event by
   sender, recipient, subject, message-ID, or entity-ID. They filter **server-side** and
@@ -241,7 +243,8 @@ multiple scopes — the server will list the available values in an error if so.
 
 ## Example prompts
 
-- *"How many phishing emails did we get today?"* → `events_query` with `count_only`.
+- *"How many phishing emails did we get today?"* → `events_query` with `count_only`
+  and an `eventTypes` filter; `recordsNumber` is the answer.
 - *"Find the email from `sender@example.com` to me on June 4th."* → `entities_find`.
 - *"Quarantine event `<id>`, then restore it."* → `events_action` (quarantine → restore).
 - *"Block the sender `bad@example.com`."* / *"Remove that block."* → `exceptions_create` / `exceptions_delete`.

@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+- `count_only` on `events_query` and `entities_query` now builds its histogram from up to 500 records instead of the first page only (so it may send several requests), adds `histogramSampleSize`, and sets `truncated: true` when the histogram covers fewer records than `recordsNumber`.
+
 ## [0.3.0] - 2026-12-24
 
 ### Changed (breaking)

@@ -10,6 +10,7 @@ from ._common import (
     aggregate_action_results,
     apply_view,
     clean_description,
+    count_histogram,
     default_window,
     may_hold_instructions,
     normalize_task_status,
@@ -68,22 +69,16 @@ async def events_query(
     startDate, endDate, saas, description, eventIds, confidenceIndicator, scrollId.
     A date range is REQUIRED (startDate). `max_records` (cap 500) auto-paginates and
     governs the returned count (overrides `limit`). `count_only=True` returns
-    {recordsNumber, histogram} with no records. `full=True` returns raw event objects."""
+    {recordsNumber, histogram, histogramSampleSize} with no records; the histogram covers
+    at most 500 records, with `truncated` set when that is fewer than recordsNumber.
+    `full=True` returns raw event objects."""
     if not filters.get("startDate"):
         raise HarmonyError(
             "events require a date range: set startDate (and ideally endDate) in filters"
         )
     async with acquire_client(settings, client) as c:
         if count_only:
-            resp = await c.post("/v1.0/event/query", json={"requestData": filters})
-            hist: dict[str, int] = {}
-            for ev in resp.get("responseData") or []:
-                t = ev.get("type") or "unknown"
-                hist[t] = hist.get(t, 0) + 1
-            return {
-                "recordsNumber": (resp.get("responseEnvelope") or {}).get("recordsNumber"),
-                "histogram": hist,
-            }
+            return await count_histogram(c, "/v1.0/event/query", filters, lambda ev: ev.get("type"))
         if max_records is not None:
             records, env, truncated = await paginate(c, "/v1.0/event/query", filters, max_records)
             data = records if full else [_compact_event(r) for r in records]
@@ -291,7 +286,10 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
     ) -> dict[str, Any]:
         """Query security events (requires startDate in filters). Returns up to `limit`
         compact records, or set `max_records` (cap 500) to auto-paginate, or
-        `count_only=True` for {recordsNumber, histogram}. `full=True` for raw objects."""
+        `count_only=True` for {recordsNumber, histogram, histogramSampleSize}. The histogram
+        covers at most 500 records: `truncated` means it is partial, while recordsNumber is
+        the full total. For an exact count of one type, filter on `eventTypes` and read
+        recordsNumber. `full=True` for raw objects."""
         return await events_query(
             settings,
             filters,

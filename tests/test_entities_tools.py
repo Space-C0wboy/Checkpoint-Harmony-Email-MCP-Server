@@ -199,6 +199,7 @@ async def test_entities_query_count_only():
     )
     assert out["recordsNumber"] == 12
     assert out["histogram"]["phishing"] == 1 and out["histogram"]["clean"] == 1
+    assert out["histogramSampleSize"] == 2 and out["truncated"] is True
     assert "responseData" not in out
 
 

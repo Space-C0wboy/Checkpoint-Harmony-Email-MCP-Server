@@ -215,7 +215,34 @@ async def test_events_query_count_only():
     out = await events.events_query(_settings(), filters={"startDate": "x"}, count_only=True)
     assert out["recordsNumber"] == 42
     assert out["histogram"]["phishing"] == 1 and out["histogram"]["spam"] == 1
+    assert out["histogramSampleSize"] == 2 and out["truncated"] is True
     assert "responseData" not in out
+
+
+@respx.mock
+@pytest.mark.parametrize("total,pages,partial", [(250, 3, False), (500, 5, False), (1302, 5, True)])
+async def test_events_query_count_only_covers_all_pages_up_to_cap(total, pages, partial):
+    _auth()
+    # Every page but the first is spam, so a first-page histogram would miss it.
+    sizes = [min(100, total - 100 * i) for i in range(pages)]
+    route = respx.post(f"{API_URL}/v1.0/event/query").mock(
+        side_effect=[
+            httpx.Response(
+                200,
+                json={
+                    "responseEnvelope": {"recordsNumber": total, "scrollId": "S"},
+                    "responseData": [{**_event("E"), "type": "spam" if i else "phishing"}] * size,
+                },
+            )
+            for i, size in enumerate(sizes)
+        ]
+    )
+    out = await events.events_query(_settings(), filters={"startDate": "x"}, count_only=True)
+    assert route.call_count == pages
+    assert out["recordsNumber"] == total
+    assert out["histogram"] == {"phishing": 100, "spam": sum(sizes) - 100}
+    assert out["histogramSampleSize"] == sum(sizes)
+    assert out.get("truncated", False) is partial
 
 
 @respx.mock

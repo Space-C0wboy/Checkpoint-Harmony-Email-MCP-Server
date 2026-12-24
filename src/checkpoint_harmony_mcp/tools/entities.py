@@ -12,6 +12,7 @@ from ._common import (
     acquire_client,
     aggregate_action_results,
     apply_view,
+    count_histogram,
     default_window,
     may_hold_instructions,
     paginate,
@@ -109,7 +110,9 @@ async def entities_query(
     'entityPayload.subject', 'entityPayload.attachmentCount'.
 
     `max_records` (cap 500) auto-paginates and governs the returned count (overrides
-    `limit`). `count_only=True` returns {recordsNumber, histogram}. `full=True` for raw."""
+    `limit`). `count_only=True` returns {recordsNumber, histogram, histogramSampleSize};
+    the histogram covers at most 500 records, with `truncated` set when that is fewer than
+    recordsNumber. `full=True` for raw."""
     if isinstance(extended_filter, str):
         try:
             extended_filter = json.loads(extended_filter)
@@ -126,17 +129,14 @@ async def entities_query(
         request_data["scrollId"] = scroll_id
     async with acquire_client(settings, client) as c:
         if count_only:
-            resp = await c.post("/v1.0/search/query", json={"requestData": request_data})
-            hist: dict[str, int] = {}
-            for ent in resp.get("responseData") or []:
-                v = ((ent.get("entitySecurityResult") or {}).get("combinedVerdict") or {}).get(
-                    "ap"
-                ) or "unknown"
-                hist[v] = hist.get(v, 0) + 1
-            return {
-                "recordsNumber": (resp.get("responseEnvelope") or {}).get("recordsNumber"),
-                "histogram": hist,
-            }
+            return await count_histogram(
+                c,
+                "/v1.0/search/query",
+                request_data,
+                lambda ent: (
+                    (ent.get("entitySecurityResult") or {}).get("combinedVerdict") or {}
+                ).get("ap"),
+            )
         if max_records is not None:
             records, env, truncated = await paginate(
                 c, "/v1.0/search/query", request_data, max_records
@@ -327,7 +327,9 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
     ) -> dict[str, Any]:
         """Search entities (entity_filter requires saas + startDate). Returns up to `limit`
         compact records, or `max_records` (cap 500) to auto-paginate, or `count_only=True`
-        for {recordsNumber, histogram}. `full=True` for raw objects."""
+        for {recordsNumber, histogram, histogramSampleSize}. The histogram covers at most 500
+        records: `truncated` means it is partial, while recordsNumber is the full total.
+        `full=True` for raw objects."""
         return await entities_query(
             settings,
             entity_filter,
