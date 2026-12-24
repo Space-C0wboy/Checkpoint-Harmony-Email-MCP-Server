@@ -614,3 +614,30 @@ async def test_events_find_not_truncated_when_fully_scanned():
     )
     assert out["truncated"] is False
     assert len(out["matches"]) == 1
+
+
+@respx.mock
+@pytest.mark.parametrize("poll_fails", [True, False])
+async def test_events_action_survives_failed_follow_up_reads(poll_fails):
+    """The action was accepted, so a failed poll or entity read must not raise or say failed."""
+    _auth()
+    respx.post(f"{API_URL}/v1.0/action/event").mock(
+        return_value=httpx.Response(
+            200, json={"responseData": [{"entityId": "ENT1", "taskId": "T7"}]}
+        )
+    )
+    done = {"responseData": {"actions": [{"action_status": "completed"}]}}
+    respx.get(f"{API_URL}/v1.0/task/T7").mock(
+        side_effect=httpx.ReadTimeout("") if poll_fails else [httpx.Response(200, json=done)]
+    )
+    respx.get(f"{API_URL}/v1.0/search/entity/ENT1").mock(
+        return_value=httpx.Response(500, text="boom")
+    )
+    out = await events.events_action(
+        _settings(), event_ids=["E1"], event_action_name="quarantine", timeout=0
+    )
+    assert out["taskId"] == "T7"
+    assert out["status"] == ("unknown" if poll_fails else "completed")
+    assert ("task poll failed: ReadTimeout" in out["message"]) is poll_fails
+    assert "final state not read: ApiError" in out["message"]
+    assert out["finalState"] is None and out["finalStateSettled"] is False

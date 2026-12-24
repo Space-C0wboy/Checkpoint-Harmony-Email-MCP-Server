@@ -68,9 +68,11 @@ Exceptions, URL Reputation, DLP, and Scopes — full parity with the v1.50 API.
   Both cap returned matches to `limit` (default 25) and set `truncated` when more exist.
   Power users can pass a raw server-side `extended_filter` to `entities_query`.
 - **Action tools** (`events_action`, `entities_action`) wait for completion by default and
-  return the final entity state; pass `wait=false` for fire-and-forget. `entities_action`
-  requires `entity_type` — the target entity's `saasEntityType` (e.g.
-  `office365_emails_email`), as returned by `entities_query`/`entities_find`.
+  return the final entity state; pass `wait=false` for fire-and-forget. Status `unknown`
+  means the action was accepted but its task could not be read: check it with
+  `events_get_task_status` before repeating it. `entities_action` requires
+  `entity_type` — the target entity's `saasEntityType` (e.g. `office365_emails_email`),
+  as returned by `entities_query`/`entities_find`.
 - **`exceptions_*`** (anti-phishing) types are `whitelist`, `blacklist`, and `spam_whitelist`
   (case-insensitive). **URL-Reputation** exception types are `allow-url`, `allow-domain`,
   `block-url`, `block-domain`. **DLP** exception types are `hash`, `text_content`,

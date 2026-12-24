@@ -18,7 +18,6 @@ from ._common import (
     path_segment,
     record_matches,
     require_confirm,
-    wait_for_task,
 )
 
 _EVENT_FIELDS = (
@@ -210,7 +209,9 @@ async def events_action(
 
     Waits by default. With multiple ``event_ids`` and ``wait=True`` returns
     ``{tasks:[...], summary:{...}}``; single-ID + wait returns
-    ``{taskId, status, finalState, raw}``; ``wait=False`` returns the raw POST result."""
+    ``{taskId, status, finalState, raw}``; ``wait=False`` returns the raw POST result.
+    Status ``unknown`` means the action was accepted but its task could not be read:
+    check it before repeating."""
     if event_action_name not in _ACTIONS:
         raise HarmonyError("event_action_name must be one of: " + ", ".join(_ACTIONS))
     # An object can hold more instructions than the checked verb; a plain word cannot.
@@ -227,37 +228,20 @@ async def events_action(
         if not wait:
             return resp
         rows = resp.get("responseData") or []
+        if not rows or (len(rows) == 1 and not rows[0].get("taskId")):
+            return resp
+        agg = await aggregate_action_results(c, rows, timeout=timeout)
         if len(rows) > 1:
-            agg = await aggregate_action_results(c, rows, timeout=timeout)
             agg["raw"] = resp
             return agg
-        first = rows[0] if rows else {}
-        task_id = first.get("taskId")
-        entity_id = first.get("entityId")
-        if not task_id:
-            return resp
-        norm = await wait_for_task(c, task_id, timeout=timeout)
-        final_state = None
-        settled = False
-        if entity_id:
-            ent = await c.get(f"/v1.0/search/entity/{path_segment(entity_id)}")
-            row = (ent.get("responseData") or [{}])[0]
-            info = row.get("entityInfo") or {}
-            payload = row.get("entityPayload") or {}
-            final_state = {
-                "entityId": entity_id,
-                "isQuarantined": payload.get("isQuarantined"),
-                "isRestored": payload.get("isRestored"),
-                "entityActionState": info.get("entityActionState"),
-            }
-            settled = norm["status"] == "completed"
+        task = agg["tasks"][0]
         return {
-            "taskId": task_id,
-            "status": norm["status"],
-            "message": norm.get("message"),
-            "finalState": final_state,
-            "finalStateSettled": settled,
-            "timedOut": norm.get("timedOut", False),
+            "taskId": task["taskId"],
+            "status": task["status"],
+            "message": task["message"],
+            "finalState": task["finalState"],
+            "finalStateSettled": task["status"] == "completed" and task["finalState"] is not None,
+            "timedOut": task["timedOut"],
             "raw": resp,
         }
 
@@ -346,7 +330,9 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
         senttoadmin. restore, dismiss and severityChange need
         confirm=true. For severityChange pass event_action_param as
         {"newSeverity": "Low|Medium|High|Highest"}. Waits for completion by default
-        (multi-ID returns tasks+summary; single-ID returns finalState). wait=false for fire-and-forget."""
+        (multi-ID returns tasks+summary; single-ID returns finalState). wait=false for fire-and-forget.
+        Status `unknown`: accepted, but the follow-up check failed. Look at
+        events_get_task_status before you repeat the action."""
         return await events_action(
             settings,
             event_ids,

@@ -18,7 +18,6 @@ from ._common import (
     paginate,
     path_segment,
     require_confirm,
-    wait_for_task,
 )
 
 _FILENAME_RE = re.compile(r'filename\*?=("([^"]+)"|([^;]+))', re.IGNORECASE)
@@ -253,7 +252,8 @@ async def entities_action(
     ``entity_type`` is required (e.g. ``office365_emails_email``) — it is the
     ``saasEntityType`` of the target entities, returned by entities_query/entities_find.
     Waits by default. Multi-ID + wait returns ``{tasks, summary}``; single-ID + wait
-    returns ``{taskId, status, finalState, raw}``."""
+    returns ``{taskId, status, finalState, raw}``. Status ``unknown`` means
+    the action was accepted but its task could not be read: check it before repeating."""
     if entity_action_name not in _ACTIONS:
         raise HarmonyError("entity_action_name must be one of: " + ", ".join(_ACTIONS))
     # An object can hold more instructions than the checked verb; a plain word cannot.
@@ -271,35 +271,20 @@ async def entities_action(
         if not wait:
             return resp
         rows = resp.get("responseData") or []
+        if not rows or (len(rows) == 1 and not rows[0].get("taskId")):
+            return resp
+        agg = await aggregate_action_results(c, rows, timeout=timeout)
         if len(rows) > 1:
-            agg = await aggregate_action_results(c, rows, timeout=timeout)
             agg["raw"] = resp
             return agg
-        first = rows[0] if rows else {}
-        task_id = first.get("taskId")
-        entity_id = first.get("entityId")
-        if not task_id:
-            return resp
-        norm = await wait_for_task(c, task_id, timeout=timeout)
-        final_state = None
-        if entity_id:
-            ent = await c.get(f"/v1.0/search/entity/{path_segment(entity_id)}")
-            row = (ent.get("responseData") or [{}])[0]
-            info = row.get("entityInfo") or {}
-            payload = row.get("entityPayload") or {}
-            final_state = {
-                "entityId": entity_id,
-                "isQuarantined": payload.get("isQuarantined"),
-                "isRestored": payload.get("isRestored"),
-                "entityActionState": info.get("entityActionState"),
-            }
+        task = agg["tasks"][0]
         return {
-            "taskId": task_id,
-            "status": norm["status"],
-            "message": norm.get("message"),
-            "finalState": final_state,
-            "finalStateSettled": norm["status"] == "completed",
-            "timedOut": norm.get("timedOut", False),
+            "taskId": task["taskId"],
+            "status": task["status"],
+            "message": task["message"],
+            "finalState": task["finalState"],
+            "finalStateSettled": task["status"] == "completed" and task["finalState"] is not None,
+            "timedOut": task["timedOut"],
             "raw": resp,
         }
 
@@ -390,7 +375,9 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
     ) -> dict[str, Any]:
         """Quarantine/restore one or more entities (restore needs confirm=true). entity_type is required (the entity's
         saasEntityType, e.g. office365_emails_email, from entities_query/entities_find).
-        Waits by default; multi-ID returns tasks+summary, single-ID returns finalState."""
+        Waits by default; multi-ID returns tasks+summary, single-ID returns finalState.
+        Status `unknown`: accepted, but the follow-up check failed. Look at
+        events_get_task_status before you repeat the action."""
         return await entities_action(
             settings,
             entity_ids,

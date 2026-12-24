@@ -221,6 +221,7 @@ async def test_aggregate_action_results_polls_each_task_and_fetches_entity_state
         "completed": 1,
         "failed": 1,
         "inProgress": 0,
+        "unknown": 0,
         "timedOut": 0,
     }
 
@@ -255,11 +256,12 @@ async def test_aggregate_survives_one_task_poll_failure():
             [{"entityId": "ENT1", "taskId": "T1"}, {"entityId": "ENT2", "taskId": "T2"}],
             timeout=0,
         )
-    # Both rows present; T1 marked failed (with poll-error message), T2 completed.
+    # Both rows present; T1 marked unknown (with poll-error message), T2 completed.
     by_id = {t["entityId"]: t for t in out["tasks"]}
-    assert by_id["ENT1"]["status"] == "failed"
+    assert by_id["ENT1"]["status"] == "unknown"
     assert "poll failed" in (by_id["ENT1"]["message"] or "").lower()
     assert by_id["ENT2"]["status"] == "completed"
     assert out["summary"]["total"] == 2
     assert out["summary"]["completed"] == 1
-    assert out["summary"]["failed"] == 1
+    assert out["summary"]["failed"] == 0
+    assert out["summary"]["unknown"] == 1

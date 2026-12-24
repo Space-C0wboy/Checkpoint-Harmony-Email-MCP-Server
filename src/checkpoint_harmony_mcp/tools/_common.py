@@ -260,7 +260,9 @@ async def aggregate_action_results(
 ) -> dict[str, Any]:
     """For a bulk-action ``responseData`` (list of {entityId, taskId, ...}), poll each
     task to terminal status in parallel and fetch each entity's post-action state.
-    Returns ``{"tasks": [...], "summary": {total, completed, failed, inProgress, timedOut}}``."""
+    Returns ``{"tasks": [...], "summary": {total, completed, failed, inProgress, unknown,
+    timedOut}}``. The action is already accepted here, so a failed poll gives status
+    ``unknown``, not ``failed``, and a failed entity read only leaves ``finalState`` empty."""
 
     async def _one(row: dict[str, Any]) -> dict[str, Any]:
         tid = row.get("taskId")
@@ -269,9 +271,14 @@ async def aggregate_action_results(
             try:
                 norm = await wait_for_task(client, tid, timeout=timeout)
             except Exception as exc:  # noqa: BLE001 -- one task's poll error MUST NOT poison the whole batch
-                norm = {"status": "failed", "message": f"task poll failed: {exc}"}
+                norm = {
+                    "status": "unknown",
+                    "message": f"task poll failed: {type(exc).__name__}: {exc}. The action was "
+                    "accepted: check events_get_task_status before repeating it.",
+                }
         else:
             norm = {"status": "failed", "message": "no taskId"}
+        message = norm.get("message")
         final_state = None
         if eid:
             try:
@@ -285,13 +292,14 @@ async def aggregate_action_results(
                     "isRestored": payload.get("isRestored"),
                     "entityActionState": info.get("entityActionState"),
                 }
-            except Exception:  # noqa: BLE001 -- never let one entity fetch poison the whole result
-                final_state = None
+            except Exception as exc:  # noqa: BLE001 -- never let one entity fetch poison the whole result
+                note = f"final state not read: {type(exc).__name__}: {exc}"
+                message = f"{message}; {note}" if message else note
         return {
             "entityId": eid,
             "taskId": tid,
             "status": norm.get("status"),
-            "message": norm.get("message"),
+            "message": message,
             "finalState": final_state,
             "timedOut": norm.get("timedOut", False),
         }
@@ -302,6 +310,7 @@ async def aggregate_action_results(
         "completed": sum(1 for t in tasks if t["status"] == "completed"),
         "failed": sum(1 for t in tasks if t["status"] == "failed"),
         "inProgress": sum(1 for t in tasks if t["status"] == "inprogress"),
+        "unknown": sum(1 for t in tasks if t["status"] == "unknown"),
         "timedOut": sum(1 for t in tasks if t["timedOut"]),
     }
     return {"tasks": tasks, "summary": summary}
