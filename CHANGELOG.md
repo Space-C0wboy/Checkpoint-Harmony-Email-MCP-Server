@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed (breaking)
+- Restore, dismiss, `severityChange`, every exception update or delete, and creating an exception that lets mail through (`whitelist`, `spam_whitelist`, `allow-url`, `allow-domain`, all DLP types) now need `confirm=true`. `events_action` and `entities_action` accept only the documented action names.
+- Exception tools refuse a `fields` entry that names the exception type, in any case or with other separators, nested values included. `exception_type` used to be dropped silently and other spellings were sent on to the API.
+
+### Security
+- Exception types are validated and every id is URL-encoded, so a crafted value can no longer send a request to a different API endpoint. URL Reputation and DLP lookups by full URL are now sent with the slashes encoded.
+- A configuration error at startup no longer prints part of the client secret.
+- Every tool now carries MCP `readOnlyHint` / `destructiveHint` annotations, so clients can tell reads from writes.
+
+### CI
+- Releases are tested and built in a job without publishing rights. Actions are pinned to full commit SHAs, and twine, uv and the build backend to exact versions.
+
 ## [0.2.5] - 2026-11-05
 
 ### Changed

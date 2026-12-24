@@ -7,15 +7,23 @@ from ..client import HarmonyClient
 from ..config import Settings
 from ..errors import HarmonyError
 from ._common import (
+    DESTRUCTIVE,
+    READ_ONLY,
     acquire_client,
     aggregate_action_results,
     apply_view,
     default_window,
+    may_hold_instructions,
     paginate,
+    path_segment,
+    require_confirm,
     wait_for_task,
 )
 
 _FILENAME_RE = re.compile(r'filename\*?=("([^"]+)"|([^;]+))', re.IGNORECASE)
+
+_ACTIONS = ("quarantine", "restore")
+_CONFIRM_ACTIONS = ("restore",)
 
 
 def _parse_filename(disposition: str | None, entity_id: str) -> str:
@@ -57,7 +65,7 @@ async def entities_get_by_id(
 ) -> dict[str, Any]:
     """Retrieve all details for a secured entity (email/file/message) by its entity ID."""
     async with acquire_client(settings, client) as c:
-        return await c.get(f"/v1.0/search/entity/{entity_id}")
+        return await c.get(f"/v1.0/search/entity/{path_segment(entity_id)}")
 
 
 async def entities_download(
@@ -71,7 +79,9 @@ async def entities_download(
     unmodified original message; default ``False`` adds Check Point visibility headers."""
     params = {"original": "true"} if original else None
     async with acquire_client(settings, client) as c:
-        content, headers = await c.get_bytes(f"/v1.0/download/entity/{entity_id}", params=params)
+        content, headers = await c.get_bytes(
+            f"/v1.0/download/entity/{path_segment(entity_id)}", params=params
+        )
     return {
         "filename": _parse_filename(headers.get("Content-Disposition"), entity_id),
         "contentType": headers.get("Content-Type", "application/octet-stream"),
@@ -169,7 +179,7 @@ async def entities_find(
     # entity_id-only: a direct lookup beats a filtered search.
     if entity_id and not any([message_id, sender, recipient, subject_contains]):
         async with acquire_client(settings, client) as c:
-            resp = await c.get(f"/v1.0/search/entity/{entity_id}")
+            resp = await c.get(f"/v1.0/search/entity/{path_segment(entity_id)}")
         rows = resp.get("responseData") or []
         matches = rows if full else [_compact_entity(r) for r in rows]
         return {
@@ -236,12 +246,18 @@ async def entities_action(
     wait: bool = True,
     timeout: int = 60,
     client: HarmonyClient | None = None,
+    confirm: bool = False,
 ) -> dict[str, Any]:
     """Perform an action (e.g. quarantine, restore) on one or more secured entities.
     ``entity_type`` is required (e.g. ``office365_emails_email``) — it is the
     ``saasEntityType`` of the target entities, returned by entities_query/entities_find.
     Waits by default. Multi-ID + wait returns ``{tasks, summary}``; single-ID + wait
     returns ``{taskId, status, finalState, raw}``."""
+    if entity_action_name not in _ACTIONS:
+        raise HarmonyError("entity_action_name must be one of: " + ", ".join(_ACTIONS))
+    # An object can hold more instructions than the checked verb; a plain word cannot.
+    if entity_action_name in _CONFIRM_ACTIONS or may_hold_instructions(entity_action_param):
+        require_confirm(confirm, entity_action_name)
     request_data: dict[str, Any] = {
         "entityIds": entity_ids,
         "entityType": entity_type,
@@ -266,7 +282,7 @@ async def entities_action(
         norm = await wait_for_task(c, task_id, timeout=timeout)
         final_state = None
         if entity_id:
-            ent = await c.get(f"/v1.0/search/entity/{entity_id}")
+            ent = await c.get(f"/v1.0/search/entity/{path_segment(entity_id)}")
             row = (ent.get("responseData") or [{}])[0]
             info = row.get("entityInfo") or {}
             payload = row.get("entityPayload") or {}
@@ -288,18 +304,18 @@ async def entities_action(
 
 
 def register(app, settings: Settings, client: HarmonyClient | None = None) -> None:
-    @app.tool(name="entities_get_by_id")
+    @app.tool(name="entities_get_by_id", annotations=READ_ONLY)
     async def _entities_get_by_id(entity_id: str) -> dict[str, Any]:
         """Retrieve all details for a secured entity (email/file/message) by its entity ID."""
         return await entities_get_by_id(settings, entity_id, client=client)
 
-    @app.tool(name="entities_download")
+    @app.tool(name="entities_download", annotations=READ_ONLY)
     async def _entities_download(entity_id: str, original: bool = False) -> dict[str, Any]:
         """Download an entity (email) as .eml. Returns {filename, contentType, sizeBytes,
         base64}. original=True for the unmodified message."""
         return await entities_download(settings, entity_id, original=original, client=client)
 
-    @app.tool(name="entities_query")
+    @app.tool(name="entities_query", annotations=READ_ONLY)
     async def _entities_query(
         entity_filter: dict[str, Any],
         extended_filter: list[dict[str, Any]] | None = None,
@@ -324,7 +340,7 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
             client=client,
         )
 
-    @app.tool(name="entities_find")
+    @app.tool(name="entities_find", annotations=READ_ONLY)
     async def _entities_find(
         message_id: str | None = None,
         sender: str | None = None,
@@ -357,7 +373,7 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
             client=client,
         )
 
-    @app.tool(name="entities_action")
+    @app.tool(name="entities_action", annotations=DESTRUCTIVE)
     async def _entities_action(
         entity_ids: list[str],
         entity_type: str,
@@ -365,8 +381,9 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
         entity_action_param: Any = None,
         wait: bool = True,
         timeout: int = 60,
+        confirm: bool = False,
     ) -> dict[str, Any]:
-        """Quarantine/restore one or more entities. entity_type is required (the entity's
+        """Quarantine/restore one or more entities (restore needs confirm=true). entity_type is required (the entity's
         saasEntityType, e.g. office365_emails_email, from entities_query/entities_find).
         Waits by default; multi-ID returns tasks+summary, single-ID returns finalState."""
         return await entities_action(
@@ -378,4 +395,5 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
             wait=wait,
             timeout=timeout,
             client=client,
+            confirm=confirm,
         )

@@ -6,8 +6,10 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 from ..config import Settings
+from ..errors import HarmonyError
 
 if TYPE_CHECKING:
     from ..client import HarmonyClient
@@ -29,6 +31,53 @@ async def acquire_client(
     else:
         async with HarmonyClient(settings) as owned:
             yield owned
+
+
+# MCP tool annotations. Every write here releases, removes or overwrites something, or changes
+# what gets filtered, so all of them count as destructive.
+READ_ONLY = {"readOnlyHint": True}
+DESTRUCTIVE = {"readOnlyHint": False, "destructiveHint": True}
+
+
+def may_hold_instructions(param: Any) -> bool:
+    """Whether an action parameter is an object or list, or a string holding one as JSON."""
+    return isinstance(param, (dict, list)) or (
+        isinstance(param, str) and param.lstrip().startswith(("{", "["))
+    )
+
+
+def require_confirm(confirm: bool, action: str) -> None:
+    """Block a call that releases mail, loosens filtering or deletes an entry unless confirmed."""
+    if not confirm:
+        raise HarmonyError(
+            f"{action} was not sent: it needs confirm=true. Check the target with the user first."
+        )
+
+
+_TYPE_KEYS = {"exceptiontype", "exctype"}
+
+
+def reject_type_keys(fields: Any, also: frozenset[str] = frozenset({"type"})) -> None:
+    """Refuse a second exception type in ``fields``: the checked argument is the only one.
+
+    A plain ``type`` is refused at the top level only; deeper it may be a real condition.
+    """
+    if isinstance(fields, dict):
+        bad = [k for k in fields if re.sub(r"[\W_]", "", k).lower() in _TYPE_KEYS | also]
+        if bad:
+            raise HarmonyError(f"fields may not set {bad}: use the exception type argument instead")
+        fields = list(fields.values())
+    if isinstance(fields, list):
+        for value in fields:
+            reject_type_keys(value, also=frozenset())
+
+
+def path_segment(value: Any) -> str:
+    """Encode an id so it stays one URL path segment and cannot reach another endpoint."""
+    text = str(value)
+    if text in ("", ".", ".."):  # quote() leaves dots alone and the URL would be normalised
+        raise HarmonyError(f"{text!r} is not a valid id")
+    return quote(text, safe="")
 
 
 _DEFAULT_WINDOW_DAYS = 30
@@ -165,7 +214,7 @@ async def wait_for_task(client, task_id, timeout=60, interval=5):
     seconds. Returns the normalized status dict; sets ``timedOut`` True on timeout."""
     elapsed = 0
     while True:
-        norm = normalize_task_status(await client.get(f"/v1.0/task/{task_id}"))
+        norm = normalize_task_status(await client.get(f"/v1.0/task/{path_segment(task_id)}"))
         if norm["status"] in ("completed", "failed"):
             return norm
         if elapsed >= timeout:
@@ -195,7 +244,7 @@ async def aggregate_action_results(
         final_state = None
         if eid:
             try:
-                ent = await client.get(f"/v1.0/search/entity/{eid}")
+                ent = await client.get(f"/v1.0/search/entity/{path_segment(eid)}")
                 ent_row = (ent.get("responseData") or [{}])[0]
                 info = ent_row.get("entityInfo") or {}
                 payload = ent_row.get("entityPayload") or {}
