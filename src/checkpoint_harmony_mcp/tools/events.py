@@ -71,7 +71,8 @@ async def events_query(
     governs the returned count (overrides `limit`). `count_only=True` returns
     {recordsNumber, histogram, histogramSampleSize} with no records; the histogram covers
     at most 500 records, with `truncated` set when that is fewer than recordsNumber.
-    `full=True` returns raw event objects."""
+    `full=True` returns raw event objects. When `limit` or `max_records` cuts a fetched page,
+    `truncated` is set and no scrollId is returned, because it would skip the cut records."""
     if not filters.get("startDate"):
         raise HarmonyError(
             "events require a date range: set startDate (and ideally endDate) in filters"
@@ -289,7 +290,9 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
         `count_only=True` for {recordsNumber, histogram, histogramSampleSize}. The histogram
         covers at most 500 records: `truncated` means it is partial, while recordsNumber is
         the full total. For an exact count of one type, filter on `eventTypes` and read
-        recordsNumber. `full=True` for raw objects."""
+        recordsNumber. `full=True` for raw objects. If a fetched page is cut, `truncated` is
+        set and there is no scrollId: raise `limit` or use `max_records`. To page with
+        `scrollId` in filters, set `limit` to 500 so that whole pages come back."""
         return await events_query(
             settings,
             filters,

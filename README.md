@@ -57,7 +57,9 @@ Exceptions, URL Reputation, DLP, and Scopes — full parity with the v1.50 API.
   `limit` records (default 25). Use `max_records` (cap 500) to auto-paginate, `count_only`
   for a `{recordsNumber, histogram, histogramSampleSize}` triage view, or `full=true` for
   raw objects. `recordsNumber` is the full total; the histogram covers at most 500 records,
-  and `truncated: true` marks a partial one.
+  and `truncated: true` marks a partial one. When `limit` or `max_records` cuts a fetched
+  page, the result has `truncated: true` and no `scrollId`, since that cursor would skip the
+  records that were cut. To page by hand, set `limit=500` so that whole pages come back.
   `events_query` requires a date range (`startDate`).
 - **Find tools** (`events_find`, `entities_find`) locate a specific message/event by
   sender, recipient, subject, message-ID, or entity-ID. They filter **server-side** and

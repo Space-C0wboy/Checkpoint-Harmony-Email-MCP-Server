@@ -26,6 +26,19 @@ def test_limit_truncates():
     assert out["responseData"] == [{"id": 1}, {"id": 2}]
 
 
+def test_cut_page_is_flagged_and_loses_its_cursor():
+    resp = {
+        "responseEnvelope": {"recordsNumber": 9, "scrollId": "S1"},
+        "responseData": [{"id": 1}, {"id": 2}, {"id": 3}],
+    }
+    out = apply_view(resp, limit=2, full=True, compactor=_double)
+    assert out["truncated"] is True
+    assert out["responseEnvelope"] == {"recordsNumber": 9}
+    assert resp["responseEnvelope"]["scrollId"] == "S1"
+    whole = apply_view(resp, limit=3, full=True, compactor=_double)
+    assert whole["responseEnvelope"]["scrollId"] == "S1" and "truncated" not in whole
+
+
 def test_nonpositive_limit_returns_empty_not_negative_slice():
     resp = {"responseData": [{"id": 1}, {"id": 2}, {"id": 3}]}
     assert apply_view(resp, limit=0, full=True, compactor=_double)["responseData"] == []

@@ -87,11 +87,17 @@ async def test_paginate_stops_at_cap_and_flags_truncated():
         )
     )
     async with HarmonyClient(_settings()) as c:
-        records, _env, truncated = await paginate(
+        records, env, truncated = await paginate(
             c, "/v1.0/search/query", {"entityFilter": {}}, max_records=2
+        )
+        cut, cut_env, cut_truncated = await paginate(
+            c, "/v1.0/search/query", {"entityFilter": {}}, max_records=3
         )
     assert len(records) == 2
     assert truncated is True
+    assert env["scrollId"] == "S1"  # whole pages were returned, so the cursor is safe
+    assert len(cut) == 3 and cut_truncated is True
+    assert cut_env == {"recordsNumber": 9}  # record 4 was cut and the cursor is past it
 
 
 @respx.mock

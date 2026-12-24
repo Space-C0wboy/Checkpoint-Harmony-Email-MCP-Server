@@ -112,7 +112,8 @@ async def entities_query(
     `max_records` (cap 500) auto-paginates and governs the returned count (overrides
     `limit`). `count_only=True` returns {recordsNumber, histogram, histogramSampleSize};
     the histogram covers at most 500 records, with `truncated` set when that is fewer than
-    recordsNumber. `full=True` for raw."""
+    recordsNumber. `full=True` for raw. When `limit` or `max_records` cuts a fetched page,
+    `truncated` is set and no scrollId is returned, because it would skip the cut records."""
     if isinstance(extended_filter, str):
         try:
             extended_filter = json.loads(extended_filter)
@@ -329,7 +330,9 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
         compact records, or `max_records` (cap 500) to auto-paginate, or `count_only=True`
         for {recordsNumber, histogram, histogramSampleSize}. The histogram covers at most 500
         records: `truncated` means it is partial, while recordsNumber is the full total.
-        `full=True` for raw objects."""
+        `full=True` for raw objects. If a fetched page is cut, `truncated` is set and there is
+        no scrollId: raise `limit` or use `max_records`. To page with `scroll_id`, set `limit`
+        to 500 so that whole pages come back."""
         return await entities_query(
             settings,
             entity_filter,

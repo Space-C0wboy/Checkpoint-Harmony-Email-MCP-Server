@@ -94,6 +94,13 @@ def default_window(start_date: str | None) -> str:
     return past.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _without_cursor(envelope: Any) -> Any:
+    """Drop ``scrollId``: it points past the whole page, so after a cut it would skip records."""
+    if not isinstance(envelope, dict):
+        return envelope
+    return {k: v for k, v in envelope.items() if k != "scrollId"}
+
+
 def apply_view(
     resp: dict[str, Any],
     limit: int,
@@ -101,8 +108,8 @@ def apply_view(
     compactor: Callable[[dict[str, Any]], dict[str, Any]],
 ) -> dict[str, Any]:
     """Trim ``responseData`` to ``limit`` records and, unless ``full``, map each
-    record through ``compactor``. ``responseEnvelope`` and all other keys are
-    preserved. Returns ``resp`` unchanged when there is no non-empty list under
+    record through ``compactor``. All other keys are preserved, except that when
+    records are cut, ``truncated`` is set and the envelope loses its ``scrollId``. Returns ``resp`` unchanged when there is no non-empty list under
     ``responseData``. Does not mutate the input.
     """
     data = resp.get("responseData")
@@ -111,7 +118,12 @@ def apply_view(
     # Clamp to avoid negative-index surprises (e.g. limit=-1 dropping the last record).
     sliced = data[: max(limit, 0)]
     new_data = sliced if full else [compactor(r) for r in sliced]
-    return {**resp, "responseData": new_data}
+    out = {**resp, "responseData": new_data}
+    if len(sliced) < len(data):
+        out["truncated"] = True
+        if "responseEnvelope" in out:
+            out["responseEnvelope"] = _without_cursor(out["responseEnvelope"])
+    return out
 
 
 _ENTITY_TOKEN = re.compile(r"#(\{.*?\})", re.DOTALL)
@@ -182,7 +194,7 @@ async def paginate(client, path, request_data, max_records):
     """POST {requestData: request_data} to ``path``, follow ``scrollId`` and aggregate
     ``responseData`` up to ``max_records`` (clamped to 500). Returns
     (records, last_envelope, truncated). ``truncated`` is True if the cap was hit while
-    more records remained."""
+    more records remained. The envelope has no ``scrollId`` when the cap cut a page."""
     cap = max(1, min(int(max_records), _MAX_RECORDS_CAP))
     records: list[Any] = []
     envelope: dict[str, Any] = {}
@@ -200,7 +212,10 @@ async def paginate(client, path, request_data, max_records):
             # happens to equal the total available, nothing is dropped.
             exhausted = isinstance(total, int) and cap >= total
             truncated = bool(scroll) and len(page) > 0 and not exhausted
-            records = records[:cap]
+            if len(records) > cap:
+                truncated = True
+                envelope = _without_cursor(envelope)
+                records = records[:cap]
             break
         if isinstance(total, int) and len(records) >= total:
             break
