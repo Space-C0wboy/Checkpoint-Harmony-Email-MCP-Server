@@ -213,6 +213,14 @@ FIELDS = {"fields": {"exception_str": "x"}}
             "entities_action",
             {**ENTITY, "entity_action_name": "quarantine", "entity_action_param": [1]},
         ),
+        (
+            "events_action",
+            {**EVENT, "event_action_name": "quarantine", "event_action_param": ' {"a": 1}'},
+        ),
+        (
+            "entities_action",
+            {**ENTITY, "entity_action_name": "quarantine", "entity_action_param": "[1]"},
+        ),
         ("exceptions_create", {"exc_type": "Whitelist", **FIELDS}),
         ("exceptions_create", {"exc_type": "spam_whitelist", **FIELDS}),
         ("exceptions_update", {"exc_type": "spam_whitelist", "exc_id": "1", **FIELDS}),

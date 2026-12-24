@@ -39,6 +39,13 @@ READ_ONLY = {"readOnlyHint": True}
 DESTRUCTIVE = {"readOnlyHint": False, "destructiveHint": True}
 
 
+def may_hold_instructions(param: Any) -> bool:
+    """Whether an action parameter is an object or list, or a string holding one as JSON."""
+    return isinstance(param, (dict, list)) or (
+        isinstance(param, str) and param.lstrip().startswith(("{", "["))
+    )
+
+
 def require_confirm(confirm: bool, action: str) -> None:
     """Block a call that releases mail, loosens filtering or deletes an entry unless confirmed."""
     if not confirm:

@@ -11,6 +11,7 @@ from ._common import (
     apply_view,
     clean_description,
     default_window,
+    may_hold_instructions,
     normalize_task_status,
     paginate,
     path_segment,
@@ -217,7 +218,7 @@ async def events_action(
     if event_action_name not in _ACTIONS:
         raise HarmonyError("event_action_name must be one of: " + ", ".join(_ACTIONS))
     # An object can hold more instructions than the checked verb; a plain word cannot.
-    if event_action_name in _CONFIRM_ACTIONS or isinstance(event_action_param, (dict, list)):
+    if event_action_name in _CONFIRM_ACTIONS or may_hold_instructions(event_action_param):
         require_confirm(confirm, event_action_name)
     request_data: dict[str, Any] = {
         "eventIds": event_ids,

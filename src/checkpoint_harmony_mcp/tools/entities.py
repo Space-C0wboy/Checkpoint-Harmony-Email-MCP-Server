@@ -13,6 +13,7 @@ from ._common import (
     aggregate_action_results,
     apply_view,
     default_window,
+    may_hold_instructions,
     paginate,
     path_segment,
     require_confirm,
@@ -255,7 +256,7 @@ async def entities_action(
     if entity_action_name not in _ACTIONS:
         raise HarmonyError("entity_action_name must be one of: " + ", ".join(_ACTIONS))
     # An object can hold more instructions than the checked verb; a plain word cannot.
-    if entity_action_name in _CONFIRM_ACTIONS or isinstance(entity_action_param, (dict, list)):
+    if entity_action_name in _CONFIRM_ACTIONS or may_hold_instructions(entity_action_param):
         require_confirm(confirm, entity_action_name)
     request_data: dict[str, Any] = {
         "entityIds": entity_ids,
