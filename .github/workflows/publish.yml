@@ -28,9 +28,12 @@ jobs:
             exit 1
           fi
       - name: Test
+        # Tests run from src: installing the project would build it with unlocked build dependencies.
+        env:
+          PYTHONPATH: src
         run: |
-          uv sync --locked --extra dev
-          uv run --locked pytest -v
+          uv sync --locked --extra dev --no-install-project
+          uv run --no-sync pytest -v
       - name: Build distributions
         # Only the build backend versions and hashes in uv.lock may run here. The publish action runs twine check.
         run: |
