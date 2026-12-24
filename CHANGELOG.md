@@ -14,6 +14,9 @@ All notable changes to this project are documented here. The format is based on
 - `events_query` and `entities_query` no longer return a `scrollId` when `limit` or `max_records` cut the fetched page, because continuing from it skipped the records that were cut. They set `truncated: true` instead. To page by hand, set `limit=500` so that whole pages come back.
 - `events_action` and `entities_action` no longer raise, or report `failed`, when the action was accepted and only the follow-up check failed. A task that cannot be read now has status `unknown` (bulk calls count it in the new `summary.unknown`, no longer in `summary.failed`) and keeps its `taskId`. If the entity cannot be read, `finalState` is null, `finalStateSettled` is false and `message` says why.
 
+### CI
+- The release build installs its build backend and that backend's dependencies only at the versions and hashes in `uv.lock`. The separate twine step is gone from the build job, because the publish action checks the package metadata itself.
+
 ## [0.3.0] - 2026-12-24
 
 ### Changed (breaking)
