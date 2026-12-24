@@ -15,6 +15,8 @@ logger = logging.getLogger("checkpoint_harmony_mcp.client")
 # Number of automatic retries on HTTP 429 before giving up.
 _MAX_429_RETRIES = 2
 _SCOPES_PATH = "/v1.0/scopes"
+# POST endpoints that only read. Every other non-GET request counts as a write.
+_READ_POST_PATHS = frozenset({"/v1.0/event/query", "/v1.0/search/query"})
 
 
 class HarmonyClient:
@@ -125,6 +127,17 @@ class HarmonyClient:
         self._scope = await self._discover_scope()
         return self._scope
 
+    def _refuse_multi_scope_write(self, method: str, path: str, scope: str) -> None:
+        """Block a write when discovery found several scopes: it could reach every customer."""
+        if method == "GET" or path in _READ_POST_PATHS:
+            return
+        if "," in scope and not self._settings.checkpoint_scope:
+            raise HarmonyError(
+                "The change was not sent: this API key has several scopes and CHECKPOINT_SCOPE is "
+                "not set. Set it to the scope to change and restart the server. "
+                f"Available scopes: {', '.join(scope.split(','))}"
+            )
+
     async def _discover_scope(self) -> str:
         token = await self._auth.get_token()
         resp = await self._http.request(
@@ -163,6 +176,7 @@ class HarmonyClient:
         if bucket and bucket in self._buckets:
             await self._buckets[bucket].acquire()
         scope = "" if path.rstrip("/") == _SCOPES_PATH else await self._ensure_scope()
+        self._refuse_multi_scope_write(method, path, scope)
         attempted_refresh = False
         for attempt in range(_MAX_429_RETRIES + 1):
             token = await self._auth.get_token()

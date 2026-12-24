@@ -158,13 +158,13 @@ Copy `.env.example` to `.env` and set:
 | `CHECKPOINT_SECRET` | yes | Infinity Portal API key Secret (accessKey) |
 | `CHECKPOINT_AUTH_URL` | yes | Region gateway + `/auth/external` |
 | `CHECKPOINT_API_URL` | yes | Region gateway + `/app/hec-api` |
-| `CHECKPOINT_SCOPE` | no* | Auto-discovered when blank (single tenant); set explicitly only for multi-scope keys |
+| `CHECKPOINT_SCOPE` | no* | Auto-discovered when blank (single tenant); multi-scope keys must set it to make changes |
 | `CHECKPOINT_TIMEOUT` | no | Request timeout in seconds (default 30) |
 | `LOG_LEVEL` | no | default `INFO` |
 | `MCP_HTTP_HOST` / `MCP_HTTP_PORT` | no | HTTP transport bind, defaults `127.0.0.1:8765` |
 
-\* When blank, the server auto-discovers the scope (single-tenant). Set it explicitly only
-if your key has access to multiple scopes; discover values with the `scopes_list` tool.
+\* When blank, the server auto-discovers the scope (single-tenant). Set it explicitly if
+your key has access to multiple scopes; discover values with the `scopes_list` tool.
 
 **Region gateways:**
 
@@ -238,12 +238,16 @@ claude mcp add checkpoint-harmony \
 The Harmony API requires a `scopes` value on every call, but it isn't shown in the
 Infinity Portal. This server resolves it for you: leave `CHECKPOINT_SCOPE` **blank** and,
 on first use, it calls `scopes_list` and uses your single scope automatically (logging it
-so you can pin it later). Set `CHECKPOINT_SCOPE` explicitly only if your key spans
-multiple scopes — the server will list the available values in an error if so.
+so you can pin it later).
+
+If your key spans several scopes and `CHECKPOINT_SCOPE` is blank, reads cover all of them
+and every write (actions, and creating, updating or deleting an exception) is refused with
+an error that lists the available values. Set `CHECKPOINT_SCOPE` to the one you want to
+change and restart the server; reads then use that scope too.
 
 > [!TIP]
 > For a single-tenant key, just leave `CHECKPOINT_SCOPE` unset — there is nothing to look
-> up in the portal. Only multi-scope keys need it set explicitly.
+> up in the portal. Only multi-scope keys need it set, before they can make changes.
 
 ## Example prompts
 

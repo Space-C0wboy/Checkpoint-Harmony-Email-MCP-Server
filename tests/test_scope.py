@@ -90,3 +90,46 @@ async def test_zero_scopes_still_raises():
     async with HarmonyClient(_settings()) as c:
         with pytest.raises(HarmonyError):
             await c.get("/v1.0/event/E1")
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("post", "/v1.0/action/entity"),
+        ("post", "/v1.0/action/event"),
+        ("post", "/v1.0/exceptions/whitelist"),
+        ("post", "/v1.0/exceptions/whitelist/delete/1"),
+        ("put", "/v1.0/sectool-exceptions/avanan_url"),
+        ("delete", "/v1.0/sectool-exceptions/avanan_dlp/exceptions"),
+    ],
+)
+async def test_write_with_several_discovered_scopes_is_refused(method, path):
+    _auth()
+    respx.get(f"{API}/v1.0/scopes").mock(
+        return_value=httpx.Response(200, json={"responseData": ["alpha", "beta"]})
+    )
+    write = respx.route(method=method.upper(), url=f"{API}{path}").mock(
+        return_value=httpx.Response(200, json={"ok": True})
+    )
+    async with HarmonyClient(_settings()) as c:
+        with pytest.raises(HarmonyError, match="CHECKPOINT_SCOPE.*alpha, beta"):
+            await getattr(c, method)(path, json={})
+    assert write.call_count == 0
+    # A scope the user set is used as given.
+    async with HarmonyClient(_settings(scope="alpha")) as c:
+        await getattr(c, method)(path, json={})
+    assert write.calls.last.request.headers["scopes"] == "alpha"
+
+
+@respx.mock
+@pytest.mark.parametrize("path", ["/v1.0/event/query", "/v1.0/search/query"])
+async def test_query_with_several_discovered_scopes_covers_all(path):
+    _auth()
+    respx.get(f"{API}/v1.0/scopes").mock(
+        return_value=httpx.Response(200, json={"responseData": ["alpha", "beta"]})
+    )
+    query = respx.post(f"{API}{path}").mock(return_value=httpx.Response(200, json={}))
+    async with HarmonyClient(_settings()) as c:
+        await c.post(path, json={})
+    assert query.calls.last.request.headers["scopes"] == "alpha,beta"
