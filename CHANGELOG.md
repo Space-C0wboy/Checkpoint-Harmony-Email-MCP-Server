@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
 ### Changed (breaking)
 - With an API key that has several scopes and a blank `CHECKPOINT_SCOPE`, every write is now refused with an error that lists the scopes. Since 0.2.0 it was sent with all of them. Reads still cover every scope. To make changes, set `CHECKPOINT_SCOPE` and restart the server.
 
