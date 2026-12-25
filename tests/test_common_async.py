@@ -2,10 +2,12 @@ import time as _time
 from datetime import UTC, datetime
 
 import httpx
+import pytest
 import respx
 
 from checkpoint_harmony_mcp.client import HarmonyClient
 from checkpoint_harmony_mcp.config import Settings
+from checkpoint_harmony_mcp.errors import HarmonyError
 from checkpoint_harmony_mcp.tools._common import (
     TokenBucket,
     aggregate_action_results,
@@ -13,6 +15,16 @@ from checkpoint_harmony_mcp.tools._common import (
     paginate,
     wait_for_task,
 )
+
+
+def test_default_window_counts_back_from_end_date():
+    assert default_window(None, "2026-03-31T12:00:00Z") == "2026-03-01T12:00:00Z"
+    assert default_window(None, "2026-03-31") == "2026-03-01T00:00:00Z"
+    assert default_window(None, "2026-03-31T02:00:00+02:00") == "2026-03-01T00:00:00Z"
+    # a future end_date must not push the start past the last 30 days
+    assert default_window(None, "2999-01-01T00:00:00Z") <= default_window(None)
+    with pytest.raises(HarmonyError, match="ISO 8601"):
+        default_window(None, "last tuesday")
 
 
 def test_default_window_passthrough_and_default():

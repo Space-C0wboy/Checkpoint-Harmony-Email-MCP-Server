@@ -63,7 +63,8 @@ Exceptions, URL Reputation, DLP, and Scopes — full parity with the v1.50 API.
   `events_query` requires a date range (`startDate`).
 - **Find tools** (`events_find`, `entities_find`) locate a specific message/event by
   sender, recipient, subject, message-ID, or entity-ID. They filter **server-side** and
-  default to the **last 30 days** (override with `start_date`/`end_date`), trying an exact
+  default to the **last 30 days** (override with `start_date`/`end_date`; with only `end_date`,
+  they search the 30 days before it), trying an exact
   match first and falling back to `contains` — the result's `matchMode` says which hit.
   Both cap returned matches to `limit` (default 25) and set `truncated` when more exist.
   Power users can pass a raw server-side `extended_filter` to `entities_query`.

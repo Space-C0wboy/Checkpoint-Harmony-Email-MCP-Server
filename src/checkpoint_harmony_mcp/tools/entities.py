@@ -189,7 +189,7 @@ async def entities_find(
             "truncated": False,
         }
 
-    ent_filter: dict[str, Any] = {"saas": saas, "startDate": default_window(start_date)}
+    ent_filter: dict[str, Any] = {"saas": saas, "startDate": default_window(start_date, end_date)}
     if end_date:
         ent_filter["endDate"] = end_date
 

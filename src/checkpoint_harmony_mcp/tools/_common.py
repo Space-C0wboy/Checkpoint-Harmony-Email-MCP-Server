@@ -84,13 +84,23 @@ def path_segment(value: Any) -> str:
 _DEFAULT_WINDOW_DAYS = 30
 
 
-def default_window(start_date: str | None) -> str:
+def default_window(start_date: str | None, end_date: str | None = None) -> str:
     """Return ``start_date`` if provided, else an ISO-8601 UTC timestamp
-    ``_DEFAULT_WINDOW_DAYS`` days in the past. Server-side filtering makes a wide
-    default window cheap, so callers need not always specify a date."""
+    ``_DEFAULT_WINDOW_DAYS`` days before ``end_date`` (or now, if that is earlier or
+    there is no ``end_date``). Server-side filtering makes a wide default window cheap,
+    so callers need not always specify a date."""
     if start_date:
         return start_date
-    past = datetime.now(UTC) - timedelta(days=_DEFAULT_WINDOW_DAYS)
+    end = datetime.now(UTC)
+    if end_date:
+        try:
+            given = datetime.fromisoformat(end_date)
+        except ValueError:
+            raise HarmonyError(
+                f"end_date {end_date!r} is not ISO 8601: fix it or also set start_date"
+            ) from None
+        end = min(end, given if given.tzinfo else given.replace(tzinfo=UTC))
+    past = end.astimezone(UTC) - timedelta(days=_DEFAULT_WINDOW_DAYS)
     return past.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 

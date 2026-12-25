@@ -114,7 +114,7 @@ async def events_find(
         raise HarmonyError(
             "events_find requires at least one filter (sender/text_contains/entity_id/event_id)"
         )
-    base: dict[str, Any] = {"startDate": default_window(start_date)}
+    base: dict[str, Any] = {"startDate": default_window(start_date, end_date)}
     if end_date:
         base["endDate"] = end_date
     if event_id:
