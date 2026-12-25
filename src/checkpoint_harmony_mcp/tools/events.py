@@ -166,6 +166,8 @@ async def events_find(
                 scan_cap_hit = True
                 break
             rd = {**base, "scrollId": scroll}
+        # The last page can hold more matches than fit, which truncates the result too.
+        limit_hit = limit_hit or len(matches) > limit
         return matches[:limit], pages, scan_cap_hit, total, limit_hit
 
     async with acquire_client(settings, client) as c:

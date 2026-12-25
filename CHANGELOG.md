@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format is based on
 - With an API key that has several scopes and a blank `CHECKPOINT_SCOPE`, every write is now refused with an error that lists the scopes. Since 0.2.0 it was sent with all of them. Reads still cover every scope. To make changes, set `CHECKPOINT_SCOPE` and restart the server.
 
 ### Fixed
+- `events_find` now sets `truncated: true` when `limit` cuts the matches on the last page of the search. It reported `false` there.
 - `events_find` and `entities_find` with only `end_date` now search the 30 days before it. The start was always 30 days before now, so an older `end_date` gave an impossible range. An `end_date` that is not ISO 8601 is now refused unless `start_date` is set.
 - `count_only` on `events_query` and `entities_query` now builds its histogram from up to 500 records instead of the first page only (so it may send several requests), adds `histogramSampleSize`, and sets `truncated: true` when the histogram covers fewer records than `recordsNumber`.
 - `events_query` and `entities_query` no longer return a `scrollId` when `limit` or `max_records` cut the fetched page, because continuing from it skipped the records that were cut. They set `truncated: true` instead. To page by hand, set `limit=500` so that whole pages come back.
