@@ -70,6 +70,16 @@ def test_clean_description_extracts_labels():
     assert clean_description(raw) == "User alice@x.com reported Phishing"
 
 
+def test_clean_description_handles_braces_inside_a_token():
+    raw = 'Mail #{"label": "Re: {x} done", "meta": {"a": 1}} blocked'
+    assert clean_description(raw) == "Mail Re: {x} done blocked"
+
+
+def test_clean_description_keeps_a_token_that_is_not_json():
+    raw = 'a #{oops} b #{"label": "c"} d #{'
+    assert clean_description(raw) == "a #{oops} b c d #{"
+
+
 def test_clean_description_passes_plain_text():
     assert clean_description("no tokens here") == "no tokens here"
     assert clean_description(None) is None

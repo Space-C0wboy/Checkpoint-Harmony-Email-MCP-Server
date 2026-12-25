@@ -136,23 +136,31 @@ def apply_view(
     return out
 
 
-_ENTITY_TOKEN = re.compile(r"#(\{.*?\})", re.DOTALL)
+_JSON = json.JSONDecoder()
+# shortcut: a longer token stays raw. The cap keeps many bad tokens from costing quadratic time.
+_MAX_TOKEN = 10_000
 
 
 def clean_description(text):
     """Replace Harmony embedded-entity tokens (``#{...json...}``) with their human
-    label, leaving surrounding text intact. Non-strings / token-free text pass through."""
+    label, leaving surrounding text intact. A token that is not valid JSON stays as it is.
+    Non-strings / token-free text pass through."""
     if not isinstance(text, str) or "#{" not in text:
         return text
-
-    def _repl(m: "re.Match[str]") -> str:
+    out: list[str] = []
+    done = 0
+    start = text.find("#{")
+    while start != -1:
+        # The decoder finds the end of the token: a "}" may sit in a label or a nested object.
         try:
-            obj = json.loads(m.group(1))
-        except ValueError:
-            return ""
-        return str(obj.get("label") or obj.get("display") or "")
-
-    return _ENTITY_TOKEN.sub(_repl, text)
+            obj, size = _JSON.raw_decode(text[start + 1 : start + 1 + _MAX_TOKEN])
+        except (ValueError, RecursionError):
+            start = text.find("#{", start + 2)
+            continue
+        out += text[done:start], str(obj.get("label") or obj.get("display") or "")
+        done = end = start + 1 + size
+        start = text.find("#{", end)
+    return "".join(out) + text[done:]
 
 
 def _cmp(actual: Any, expected: str, mode: str) -> bool:
