@@ -9,7 +9,7 @@ from .config import Settings
 
 def build_server() -> FastMCP:
     settings = Settings()
-    logging.basicConfig(level=settings.log_level)
+    logging.basicConfig(level=settings.log_level.upper())
     app = FastMCP("checkpoint-harmony")
     client = HarmonyClient(settings)
 
