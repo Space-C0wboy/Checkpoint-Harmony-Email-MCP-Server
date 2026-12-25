@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed (breaking)
+- With an API key that has several scopes and a blank `CHECKPOINT_SCOPE`, every write is now refused with an error that lists the scopes. Since 0.2.0 it was sent with all of them. Reads still cover every scope. To make changes, set `CHECKPOINT_SCOPE` and restart the server.
+
+### Fixed
+- `scripts\setup.ps1` now stops with uv's exit code when `uv venv` or `uv pip install` fails. It went on and printed "Setup complete".
+- `scripts/run.sh http` and `scripts\run.ps1 http` without a port now use `MCP_HTTP_PORT`. They always passed `--port 8765`, which overrode the setting.
+- A lowercase `LOG_LEVEL` such as `info` no longer stops the server from starting.
+- `entities_download` now decodes an encoded `filename*=UTF-8''...` header. The name came back with the `UTF-8''` prefix and percent escapes in it.
+- Event descriptions are no longer mangled when an embedded token has a `}` in its label or a nested object, so `events_find` with `text_contains` matches them. A token that is not valid JSON now stays in the text instead of being removed.
+- The `timeout` of a waiting `events_action` or `entities_action` now counts the time spent in status requests and retries, not only the pauses between them. If no status request answered in time, the task has status `unknown` and `timedOut: true`.
+- The client-side rate limit now holds for parallel calls: each waits for its own slot. Callers that found the bucket empty used to go together, so parallel exception writes could exceed the documented rate.
+- A rate limit reply (429) whose `Retry-After` is a date or otherwise not a usable number now waits 1 second and retries, instead of failing with "could not convert string to float". A wait longer than 30 seconds is no longer slept through: the call fails at once with a rate limit error that names the wait.
+- `events_find` now sets `truncated: true` when `limit` cuts the matches on the last page of the search. It reported `false` there.
+- `events_find` and `entities_find` with only `end_date` now search the 30 days before it. The start was always 30 days before now, so an older `end_date` gave an impossible range. An `end_date` that is not ISO 8601 is now refused unless `start_date` is set.
+- `count_only` on `events_query` and `entities_query` now builds its histogram from up to 500 records instead of the first page only (so it may send several requests), adds `histogramSampleSize`, and sets `truncated: true` when the histogram covers fewer records than `recordsNumber`.
+- `events_query` and `entities_query` no longer return a `scrollId` when `limit` or `max_records` cut the fetched page, because continuing from it skipped the records that were cut. They set `truncated: true` instead. To page by hand, set `limit=500` so that whole pages come back.
+- `events_action` and `entities_action` no longer raise, or report `failed`, when the action was accepted and only the follow-up check failed. A task that cannot be read now has status `unknown` (bulk calls count it in the new `summary.unknown`, no longer in `summary.failed`) and keeps its `taskId`. If the entity cannot be read, `finalState` is null, `finalStateSettled` is false and `message` says why.
+
+### Removed
+- `checkpoint_harmony_mcp.__version__`, which still said 0.1.0. To read the installed version, use `importlib.metadata.version("checkpoint-harmony-mcp")`.
+
+### CI
+- The release build installs its build backend and that backend's dependencies only at the versions and hashes in `uv.lock`. The separate twine step is gone from the build job, because the publish action checks the package metadata itself.
+
 ## [0.3.0] - 2026-12-24
 
 ### Changed (breaking)

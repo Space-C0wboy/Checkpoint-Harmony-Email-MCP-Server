@@ -10,6 +10,7 @@ from ._common import (
     aggregate_action_results,
     apply_view,
     clean_description,
+    count_histogram,
     default_window,
     may_hold_instructions,
     normalize_task_status,
@@ -17,7 +18,6 @@ from ._common import (
     path_segment,
     record_matches,
     require_confirm,
-    wait_for_task,
 )
 
 _EVENT_FIELDS = (
@@ -68,22 +68,17 @@ async def events_query(
     startDate, endDate, saas, description, eventIds, confidenceIndicator, scrollId.
     A date range is REQUIRED (startDate). `max_records` (cap 500) auto-paginates and
     governs the returned count (overrides `limit`). `count_only=True` returns
-    {recordsNumber, histogram} with no records. `full=True` returns raw event objects."""
+    {recordsNumber, histogram, histogramSampleSize} with no records; the histogram covers
+    at most 500 records, with `truncated` set when that is fewer than recordsNumber.
+    `full=True` returns raw event objects. When `limit` or `max_records` cuts a fetched page,
+    `truncated` is set and no scrollId is returned, because it would skip the cut records."""
     if not filters.get("startDate"):
         raise HarmonyError(
             "events require a date range: set startDate (and ideally endDate) in filters"
         )
     async with acquire_client(settings, client) as c:
         if count_only:
-            resp = await c.post("/v1.0/event/query", json={"requestData": filters})
-            hist: dict[str, int] = {}
-            for ev in resp.get("responseData") or []:
-                t = ev.get("type") or "unknown"
-                hist[t] = hist.get(t, 0) + 1
-            return {
-                "recordsNumber": (resp.get("responseEnvelope") or {}).get("recordsNumber"),
-                "histogram": hist,
-            }
+            return await count_histogram(c, "/v1.0/event/query", filters, lambda ev: ev.get("type"))
         if max_records is not None:
             records, env, truncated = await paginate(c, "/v1.0/event/query", filters, max_records)
             data = records if full else [_compact_event(r) for r in records]
@@ -119,7 +114,7 @@ async def events_find(
         raise HarmonyError(
             "events_find requires at least one filter (sender/text_contains/entity_id/event_id)"
         )
-    base: dict[str, Any] = {"startDate": default_window(start_date)}
+    base: dict[str, Any] = {"startDate": default_window(start_date, end_date)}
     if end_date:
         base["endDate"] = end_date
     if event_id:
@@ -171,6 +166,8 @@ async def events_find(
                 scan_cap_hit = True
                 break
             rd = {**base, "scrollId": scroll}
+        # The last page can hold more matches than fit, which truncates the result too.
+        limit_hit = limit_hit or len(matches) > limit
         return matches[:limit], pages, scan_cap_hit, total, limit_hit
 
     async with acquire_client(settings, client) as c:
@@ -214,7 +211,9 @@ async def events_action(
 
     Waits by default. With multiple ``event_ids`` and ``wait=True`` returns
     ``{tasks:[...], summary:{...}}``; single-ID + wait returns
-    ``{taskId, status, finalState, raw}``; ``wait=False`` returns the raw POST result."""
+    ``{taskId, status, finalState, raw}``; ``wait=False`` returns the raw POST result.
+    Status ``unknown`` means the action was accepted but its task could not be read:
+    check it before repeating."""
     if event_action_name not in _ACTIONS:
         raise HarmonyError("event_action_name must be one of: " + ", ".join(_ACTIONS))
     # An object can hold more instructions than the checked verb; a plain word cannot.
@@ -231,37 +230,20 @@ async def events_action(
         if not wait:
             return resp
         rows = resp.get("responseData") or []
+        if not rows or (len(rows) == 1 and not rows[0].get("taskId")):
+            return resp
+        agg = await aggregate_action_results(c, rows, timeout=timeout)
         if len(rows) > 1:
-            agg = await aggregate_action_results(c, rows, timeout=timeout)
             agg["raw"] = resp
             return agg
-        first = rows[0] if rows else {}
-        task_id = first.get("taskId")
-        entity_id = first.get("entityId")
-        if not task_id:
-            return resp
-        norm = await wait_for_task(c, task_id, timeout=timeout)
-        final_state = None
-        settled = False
-        if entity_id:
-            ent = await c.get(f"/v1.0/search/entity/{path_segment(entity_id)}")
-            row = (ent.get("responseData") or [{}])[0]
-            info = row.get("entityInfo") or {}
-            payload = row.get("entityPayload") or {}
-            final_state = {
-                "entityId": entity_id,
-                "isQuarantined": payload.get("isQuarantined"),
-                "isRestored": payload.get("isRestored"),
-                "entityActionState": info.get("entityActionState"),
-            }
-            settled = norm["status"] == "completed"
+        task = agg["tasks"][0]
         return {
-            "taskId": task_id,
-            "status": norm["status"],
-            "message": norm.get("message"),
-            "finalState": final_state,
-            "finalStateSettled": settled,
-            "timedOut": norm.get("timedOut", False),
+            "taskId": task["taskId"],
+            "status": task["status"],
+            "message": task["message"],
+            "finalState": task["finalState"],
+            "finalStateSettled": task["status"] == "completed" and task["finalState"] is not None,
+            "timedOut": task["timedOut"],
             "raw": resp,
         }
 
@@ -291,7 +273,12 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
     ) -> dict[str, Any]:
         """Query security events (requires startDate in filters). Returns up to `limit`
         compact records, or set `max_records` (cap 500) to auto-paginate, or
-        `count_only=True` for {recordsNumber, histogram}. `full=True` for raw objects."""
+        `count_only=True` for {recordsNumber, histogram, histogramSampleSize}. The histogram
+        covers at most 500 records: `truncated` means it is partial, while recordsNumber is
+        the full total. For an exact count of one type, filter on `eventTypes` and read
+        recordsNumber. `full=True` for raw objects. If a fetched page is cut, `truncated` is
+        set and there is no scrollId: raise `limit` or use `max_records`. To page with
+        `scrollId` in filters, set `limit` to 500 so that whole pages come back."""
         return await events_query(
             settings,
             filters,
@@ -345,7 +332,9 @@ def register(app, settings: Settings, client: HarmonyClient | None = None) -> No
         senttoadmin. restore, dismiss and severityChange need
         confirm=true. For severityChange pass event_action_param as
         {"newSeverity": "Low|Medium|High|Highest"}. Waits for completion by default
-        (multi-ID returns tasks+summary; single-ID returns finalState). wait=false for fire-and-forget."""
+        (multi-ID returns tasks+summary; single-ID returns finalState). wait=false for fire-and-forget.
+        Status `unknown`: accepted, but the follow-up check failed. Look at
+        events_get_task_status before you repeat the action."""
         return await events_action(
             settings,
             event_ids,

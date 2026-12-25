@@ -26,6 +26,19 @@ def test_limit_truncates():
     assert out["responseData"] == [{"id": 1}, {"id": 2}]
 
 
+def test_cut_page_is_flagged_and_loses_its_cursor():
+    resp = {
+        "responseEnvelope": {"recordsNumber": 9, "scrollId": "S1"},
+        "responseData": [{"id": 1}, {"id": 2}, {"id": 3}],
+    }
+    out = apply_view(resp, limit=2, full=True, compactor=_double)
+    assert out["truncated"] is True
+    assert out["responseEnvelope"] == {"recordsNumber": 9}
+    assert resp["responseEnvelope"]["scrollId"] == "S1"
+    whole = apply_view(resp, limit=3, full=True, compactor=_double)
+    assert whole["responseEnvelope"]["scrollId"] == "S1" and "truncated" not in whole
+
+
 def test_nonpositive_limit_returns_empty_not_negative_slice():
     resp = {"responseData": [{"id": 1}, {"id": 2}, {"id": 3}]}
     assert apply_view(resp, limit=0, full=True, compactor=_double)["responseData"] == []
@@ -55,6 +68,16 @@ def test_does_not_mutate_input():
 def test_clean_description_extracts_labels():
     raw = 'User #{"display": "embedded-entity", "label": "alice@x.com"} reported #{"label": "Phishing", "entity_type": "scan"}'
     assert clean_description(raw) == "User alice@x.com reported Phishing"
+
+
+def test_clean_description_handles_braces_inside_a_token():
+    raw = 'Mail #{"label": "Re: {x} done", "meta": {"a": 1}} blocked'
+    assert clean_description(raw) == "Mail Re: {x} done blocked"
+
+
+def test_clean_description_keeps_a_token_that_is_not_json():
+    raw = 'a #{oops} b #{"label": "c"} d #{'
+    assert clean_description(raw) == "a #{oops} b c d #{"
 
 
 def test_clean_description_passes_plain_text():

@@ -215,7 +215,34 @@ async def test_events_query_count_only():
     out = await events.events_query(_settings(), filters={"startDate": "x"}, count_only=True)
     assert out["recordsNumber"] == 42
     assert out["histogram"]["phishing"] == 1 and out["histogram"]["spam"] == 1
+    assert out["histogramSampleSize"] == 2 and out["truncated"] is True
     assert "responseData" not in out
+
+
+@respx.mock
+@pytest.mark.parametrize("total,pages,partial", [(250, 3, False), (500, 5, False), (1302, 5, True)])
+async def test_events_query_count_only_covers_all_pages_up_to_cap(total, pages, partial):
+    _auth()
+    # Every page but the first is spam, so a first-page histogram would miss it.
+    sizes = [min(100, total - 100 * i) for i in range(pages)]
+    route = respx.post(f"{API_URL}/v1.0/event/query").mock(
+        side_effect=[
+            httpx.Response(
+                200,
+                json={
+                    "responseEnvelope": {"recordsNumber": total, "scrollId": "S"},
+                    "responseData": [{**_event("E"), "type": "spam" if i else "phishing"}] * size,
+                },
+            )
+            for i, size in enumerate(sizes)
+        ]
+    )
+    out = await events.events_query(_settings(), filters={"startDate": "x"}, count_only=True)
+    assert route.call_count == pages
+    assert out["recordsNumber"] == total
+    assert out["histogram"] == {"phishing": 100, "spam": sum(sizes) - 100}
+    assert out["histogramSampleSize"] == sum(sizes)
+    assert out.get("truncated", False) is partial
 
 
 @respx.mock
@@ -587,3 +614,46 @@ async def test_events_find_not_truncated_when_fully_scanned():
     )
     assert out["truncated"] is False
     assert len(out["matches"]) == 1
+
+
+@respx.mock
+async def test_events_find_truncated_when_last_page_is_cut():
+    _auth()
+    ev = {**_event("E1"), "senderAddress": "bad@x.com"}
+    respx.post(f"{API_URL}/v1.0/event/query").mock(
+        return_value=httpx.Response(
+            200, json={"responseEnvelope": {"recordsNumber": 3}, "responseData": [ev, ev, ev]}
+        )
+    )
+    out = await events.events_find(
+        _settings(), sender="bad@x.com", start_date="2026-06-01T00:00:00Z", limit=2
+    )
+    assert len(out["matches"]) == 2
+    assert out["truncated"] is True
+
+
+@respx.mock
+@pytest.mark.parametrize("poll_fails", [True, False])
+async def test_events_action_survives_failed_follow_up_reads(poll_fails):
+    """The action was accepted, so a failed poll or entity read must not raise or say failed."""
+    _auth()
+    respx.post(f"{API_URL}/v1.0/action/event").mock(
+        return_value=httpx.Response(
+            200, json={"responseData": [{"entityId": "ENT1", "taskId": "T7"}]}
+        )
+    )
+    done = {"responseData": {"actions": [{"action_status": "completed"}]}}
+    respx.get(f"{API_URL}/v1.0/task/T7").mock(
+        side_effect=httpx.ReadTimeout("") if poll_fails else [httpx.Response(200, json=done)]
+    )
+    respx.get(f"{API_URL}/v1.0/search/entity/ENT1").mock(
+        return_value=httpx.Response(500, text="boom")
+    )
+    out = await events.events_action(
+        _settings(), event_ids=["E1"], event_action_name="quarantine", timeout=0
+    )
+    assert out["taskId"] == "T7"
+    assert out["status"] == ("unknown" if poll_fails else "completed")
+    assert ("task poll failed: ReadTimeout" in out["message"]) is poll_fails
+    assert "final state not read: ApiError" in out["message"]
+    assert out["finalState"] is None and out["finalStateSettled"] is False

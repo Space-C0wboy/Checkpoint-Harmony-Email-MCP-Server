@@ -1,3 +1,5 @@
+import logging
+
 from checkpoint_harmony_mcp import server
 
 EXPECTED_TOOLS = {
@@ -43,6 +45,16 @@ def test_build_server_returns_fastmcp(monkeypatch):
     app = server.build_server()
     assert app is not None
     assert app.name == "checkpoint-harmony"
+
+
+def test_lowercase_log_level_starts(monkeypatch):
+    _env(monkeypatch)
+    monkeypatch.setenv("LOG_LEVEL", "debug")
+    # basicConfig ignores the level when the root logger already has a handler, as under pytest.
+    monkeypatch.setattr(logging.root, "handlers", [])
+    monkeypatch.setattr(logging.root, "level", logging.root.level)
+    server.build_server()
+    assert logging.root.level == logging.DEBUG
 
 
 async def test_all_tools_registered(monkeypatch):

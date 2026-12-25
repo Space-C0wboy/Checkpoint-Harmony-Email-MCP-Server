@@ -2,6 +2,7 @@ import asyncio
 import json
 import re
 import time as _time_mod
+from collections import Counter
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -83,14 +84,31 @@ def path_segment(value: Any) -> str:
 _DEFAULT_WINDOW_DAYS = 30
 
 
-def default_window(start_date: str | None) -> str:
+def default_window(start_date: str | None, end_date: str | None = None) -> str:
     """Return ``start_date`` if provided, else an ISO-8601 UTC timestamp
-    ``_DEFAULT_WINDOW_DAYS`` days in the past. Server-side filtering makes a wide
-    default window cheap, so callers need not always specify a date."""
+    ``_DEFAULT_WINDOW_DAYS`` days before ``end_date`` (or now, if that is earlier or
+    there is no ``end_date``). Server-side filtering makes a wide default window cheap,
+    so callers need not always specify a date."""
     if start_date:
         return start_date
-    past = datetime.now(UTC) - timedelta(days=_DEFAULT_WINDOW_DAYS)
+    end = datetime.now(UTC)
+    if end_date:
+        try:
+            given = datetime.fromisoformat(end_date)
+        except ValueError:
+            raise HarmonyError(
+                f"end_date {end_date!r} is not ISO 8601: fix it or also set start_date"
+            ) from None
+        end = min(end, given if given.tzinfo else given.replace(tzinfo=UTC))
+    past = end.astimezone(UTC) - timedelta(days=_DEFAULT_WINDOW_DAYS)
     return past.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _without_cursor(envelope: Any) -> Any:
+    """Drop ``scrollId``: it points past the whole page, so after a cut it would skip records."""
+    if not isinstance(envelope, dict):
+        return envelope
+    return {k: v for k, v in envelope.items() if k != "scrollId"}
 
 
 def apply_view(
@@ -100,8 +118,8 @@ def apply_view(
     compactor: Callable[[dict[str, Any]], dict[str, Any]],
 ) -> dict[str, Any]:
     """Trim ``responseData`` to ``limit`` records and, unless ``full``, map each
-    record through ``compactor``. ``responseEnvelope`` and all other keys are
-    preserved. Returns ``resp`` unchanged when there is no non-empty list under
+    record through ``compactor``. All other keys are preserved, except that when
+    records are cut, ``truncated`` is set and the envelope loses its ``scrollId``. Returns ``resp`` unchanged when there is no non-empty list under
     ``responseData``. Does not mutate the input.
     """
     data = resp.get("responseData")
@@ -110,26 +128,39 @@ def apply_view(
     # Clamp to avoid negative-index surprises (e.g. limit=-1 dropping the last record).
     sliced = data[: max(limit, 0)]
     new_data = sliced if full else [compactor(r) for r in sliced]
-    return {**resp, "responseData": new_data}
+    out = {**resp, "responseData": new_data}
+    if len(sliced) < len(data):
+        out["truncated"] = True
+        if "responseEnvelope" in out:
+            out["responseEnvelope"] = _without_cursor(out["responseEnvelope"])
+    return out
 
 
-_ENTITY_TOKEN = re.compile(r"#(\{.*?\})", re.DOTALL)
+_JSON = json.JSONDecoder()
+# shortcut: a longer token stays raw. The cap keeps many bad tokens from costing quadratic time.
+_MAX_TOKEN = 10_000
 
 
 def clean_description(text):
     """Replace Harmony embedded-entity tokens (``#{...json...}``) with their human
-    label, leaving surrounding text intact. Non-strings / token-free text pass through."""
+    label, leaving surrounding text intact. A token that is not valid JSON stays as it is.
+    Non-strings / token-free text pass through."""
     if not isinstance(text, str) or "#{" not in text:
         return text
-
-    def _repl(m: "re.Match[str]") -> str:
+    out: list[str] = []
+    done = 0
+    start = text.find("#{")
+    while start != -1:
+        # The decoder finds the end of the token: a "}" may sit in a label or a nested object.
         try:
-            obj = json.loads(m.group(1))
-        except ValueError:
-            return ""
-        return str(obj.get("label") or obj.get("display") or "")
-
-    return _ENTITY_TOKEN.sub(_repl, text)
+            obj, size = _JSON.raw_decode(text[start + 1 : start + 1 + _MAX_TOKEN])
+        except (ValueError, RecursionError):
+            start = text.find("#{", start + 2)
+            continue
+        out += text[done:start], str(obj.get("label") or obj.get("display") or "")
+        done = end = start + 1 + size
+        start = text.find("#{", end)
+    return "".join(out) + text[done:]
 
 
 def _cmp(actual: Any, expected: str, mode: str) -> bool:
@@ -181,7 +212,7 @@ async def paginate(client, path, request_data, max_records):
     """POST {requestData: request_data} to ``path``, follow ``scrollId`` and aggregate
     ``responseData`` up to ``max_records`` (clamped to 500). Returns
     (records, last_envelope, truncated). ``truncated`` is True if the cap was hit while
-    more records remained."""
+    more records remained. The envelope has no ``scrollId`` when the cap cut a page."""
     cap = max(1, min(int(max_records), _MAX_RECORDS_CAP))
     records: list[Any] = []
     envelope: dict[str, Any] = {}
@@ -199,7 +230,10 @@ async def paginate(client, path, request_data, max_records):
             # happens to equal the total available, nothing is dropped.
             exhausted = isinstance(total, int) and cap >= total
             truncated = bool(scroll) and len(page) > 0 and not exhausted
-            records = records[:cap]
+            if len(records) > cap:
+                truncated = True
+                envelope = _without_cursor(envelope)
+                records = records[:cap]
             break
         if isinstance(total, int) and len(records) >= total:
             break
@@ -209,19 +243,48 @@ async def paginate(client, path, request_data, max_records):
     return records, envelope, truncated
 
 
+async def count_histogram(client, path, request_data, key):
+    """Count records by ``key(record)`` over up to 500 records. ``recordsNumber`` is the
+    total for the whole query, so ``truncated`` is set when the histogram covers less."""
+    records, envelope, truncated = await paginate(client, path, request_data, _MAX_RECORDS_CAP)
+    total = envelope.get("recordsNumber")
+    out = {
+        "recordsNumber": total,
+        "histogram": dict(Counter(key(r) or "unknown" for r in records)),
+        "histogramSampleSize": len(records),
+    }
+    if truncated or (isinstance(total, int) and len(records) < total):
+        out["truncated"] = True
+    return out
+
+
 async def wait_for_task(client, task_id, timeout=60, interval=5):
     """Poll /v1.0/task/{task_id}, normalizing status, until terminal or ``timeout``
-    seconds. Returns the normalized status dict; sets ``timedOut`` True on timeout."""
-    elapsed = 0
+    seconds. Returns the normalized status dict; sets ``timedOut`` True on timeout.
+    Request time counts toward ``timeout``; the last poll may run past it by up to
+    ``interval`` seconds (at least 1). Status is ``unknown`` if no poll answered in time."""
+    deadline = _time_mod.monotonic() + timeout
+    norm = {
+        "status": "unknown",
+        "message": "task status not read before the timeout. The action was accepted: check "
+        "events_get_task_status before repeating it.",
+    }
     while True:
-        norm = normalize_task_status(await client.get(f"/v1.0/task/{path_segment(task_id)}"))
+        # A slow or retried request must not outlast the deadline.
+        limit = max(deadline - _time_mod.monotonic(), interval, 1)
+        try:
+            task = await asyncio.wait_for(client.get(f"/v1.0/task/{path_segment(task_id)}"), limit)
+        except TimeoutError:
+            break
+        norm = normalize_task_status(task)
         if norm["status"] in ("completed", "failed"):
             return norm
-        if elapsed >= timeout:
-            norm["timedOut"] = True
-            return norm
-        await asyncio.sleep(interval)
-        elapsed += interval
+        remaining = deadline - _time_mod.monotonic()
+        if remaining <= 0:
+            break
+        await asyncio.sleep(min(interval, remaining))
+    norm["timedOut"] = True
+    return norm
 
 
 async def aggregate_action_results(
@@ -229,7 +292,9 @@ async def aggregate_action_results(
 ) -> dict[str, Any]:
     """For a bulk-action ``responseData`` (list of {entityId, taskId, ...}), poll each
     task to terminal status in parallel and fetch each entity's post-action state.
-    Returns ``{"tasks": [...], "summary": {total, completed, failed, inProgress, timedOut}}``."""
+    Returns ``{"tasks": [...], "summary": {total, completed, failed, inProgress, unknown,
+    timedOut}}``. The action is already accepted here, so a failed poll gives status
+    ``unknown``, not ``failed``, and a failed entity read only leaves ``finalState`` empty."""
 
     async def _one(row: dict[str, Any]) -> dict[str, Any]:
         tid = row.get("taskId")
@@ -238,9 +303,14 @@ async def aggregate_action_results(
             try:
                 norm = await wait_for_task(client, tid, timeout=timeout)
             except Exception as exc:  # noqa: BLE001 -- one task's poll error MUST NOT poison the whole batch
-                norm = {"status": "failed", "message": f"task poll failed: {exc}"}
+                norm = {
+                    "status": "unknown",
+                    "message": f"task poll failed: {type(exc).__name__}: {exc}. The action was "
+                    "accepted: check events_get_task_status before repeating it.",
+                }
         else:
             norm = {"status": "failed", "message": "no taskId"}
+        message = norm.get("message")
         final_state = None
         if eid:
             try:
@@ -254,13 +324,14 @@ async def aggregate_action_results(
                     "isRestored": payload.get("isRestored"),
                     "entityActionState": info.get("entityActionState"),
                 }
-            except Exception:  # noqa: BLE001 -- never let one entity fetch poison the whole result
-                final_state = None
+            except Exception as exc:  # noqa: BLE001 -- never let one entity fetch poison the whole result
+                note = f"final state not read: {type(exc).__name__}: {exc}"
+                message = f"{message}; {note}" if message else note
         return {
             "entityId": eid,
             "taskId": tid,
             "status": norm.get("status"),
-            "message": norm.get("message"),
+            "message": message,
             "finalState": final_state,
             "timedOut": norm.get("timedOut", False),
         }
@@ -271,6 +342,7 @@ async def aggregate_action_results(
         "completed": sum(1 for t in tasks if t["status"] == "completed"),
         "failed": sum(1 for t in tasks if t["status"] == "failed"),
         "inProgress": sum(1 for t in tasks if t["status"] == "inprogress"),
+        "unknown": sum(1 for t in tasks if t["status"] == "unknown"),
         "timedOut": sum(1 for t in tasks if t["timedOut"]),
     }
     return {"tasks": tasks, "summary": summary}
@@ -295,8 +367,7 @@ class TokenBucket:
             if self._tokens >= 1.0:
                 self._tokens -= 1.0
                 return
-            wait = (1.0 - self._tokens) / self._rate
-        await asyncio.sleep(wait)
-        async with self._lock:
+            # Sleep with the lock held, so parallel callers queue for one slot each.
+            await asyncio.sleep((1.0 - self._tokens) / self._rate)
             self._tokens = 0.0
             self._last = _time_mod.monotonic()

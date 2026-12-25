@@ -55,18 +55,25 @@ Exceptions, URL Reputation, DLP, and Scopes — full parity with the v1.50 API.
 
 - **Query tools** (`events_query`, `entities_query`) return a compact summary of up to
   `limit` records (default 25). Use `max_records` (cap 500) to auto-paginate, `count_only`
-  for a `{recordsNumber, histogram}` triage view, or `full=true` for raw objects.
+  for a `{recordsNumber, histogram, histogramSampleSize}` triage view, or `full=true` for
+  raw objects. `recordsNumber` is the full total; the histogram covers at most 500 records,
+  and `truncated: true` marks a partial one. When `limit` or `max_records` cuts a fetched
+  page, the result has `truncated: true` and no `scrollId`, since that cursor would skip the
+  records that were cut. To page by hand, set `limit=500` so that whole pages come back.
   `events_query` requires a date range (`startDate`).
 - **Find tools** (`events_find`, `entities_find`) locate a specific message/event by
   sender, recipient, subject, message-ID, or entity-ID. They filter **server-side** and
-  default to the **last 30 days** (override with `start_date`/`end_date`), trying an exact
+  default to the **last 30 days** (override with `start_date`/`end_date`; with only `end_date`,
+  they search the 30 days before it), trying an exact
   match first and falling back to `contains` — the result's `matchMode` says which hit.
   Both cap returned matches to `limit` (default 25) and set `truncated` when more exist.
   Power users can pass a raw server-side `extended_filter` to `entities_query`.
 - **Action tools** (`events_action`, `entities_action`) wait for completion by default and
-  return the final entity state; pass `wait=false` for fire-and-forget. `entities_action`
-  requires `entity_type` — the target entity's `saasEntityType` (e.g.
-  `office365_emails_email`), as returned by `entities_query`/`entities_find`.
+  return the final entity state; pass `wait=false` for fire-and-forget. Status `unknown`
+  means the action was accepted but its task could not be read, or not before `timeout`: check
+  it with `events_get_task_status` before repeating it. `entities_action` requires
+  `entity_type` — the target entity's `saasEntityType` (e.g. `office365_emails_email`),
+  as returned by `entities_query`/`entities_find`.
 - **`exceptions_*`** (anti-phishing) types are `whitelist`, `blacklist`, and `spam_whitelist`
   (case-insensitive). **URL-Reputation** exception types are `allow-url`, `allow-domain`,
   `block-url`, `block-domain`. **DLP** exception types are `hash`, `text_content`,
@@ -152,13 +159,13 @@ Copy `.env.example` to `.env` and set:
 | `CHECKPOINT_SECRET` | yes | Infinity Portal API key Secret (accessKey) |
 | `CHECKPOINT_AUTH_URL` | yes | Region gateway + `/auth/external` |
 | `CHECKPOINT_API_URL` | yes | Region gateway + `/app/hec-api` |
-| `CHECKPOINT_SCOPE` | no* | Auto-discovered when blank (single tenant); set explicitly only for multi-scope keys |
+| `CHECKPOINT_SCOPE` | no* | Auto-discovered when blank (single tenant); multi-scope keys must set it to make changes |
 | `CHECKPOINT_TIMEOUT` | no | Request timeout in seconds (default 30) |
 | `LOG_LEVEL` | no | default `INFO` |
 | `MCP_HTTP_HOST` / `MCP_HTTP_PORT` | no | HTTP transport bind, defaults `127.0.0.1:8765` |
 
-\* When blank, the server auto-discovers the scope (single-tenant). Set it explicitly only
-if your key has access to multiple scopes; discover values with the `scopes_list` tool.
+\* When blank, the server auto-discovers the scope (single-tenant). Set it explicitly if
+your key has access to multiple scopes; discover values with the `scopes_list` tool.
 
 **Region gateways:**
 
@@ -232,16 +239,21 @@ claude mcp add checkpoint-harmony \
 The Harmony API requires a `scopes` value on every call, but it isn't shown in the
 Infinity Portal. This server resolves it for you: leave `CHECKPOINT_SCOPE` **blank** and,
 on first use, it calls `scopes_list` and uses your single scope automatically (logging it
-so you can pin it later). Set `CHECKPOINT_SCOPE` explicitly only if your key spans
-multiple scopes — the server will list the available values in an error if so.
+so you can pin it later).
+
+If your key spans several scopes and `CHECKPOINT_SCOPE` is blank, reads cover all of them
+and every write (actions, and creating, updating or deleting an exception) is refused with
+an error that lists the available values. Set `CHECKPOINT_SCOPE` to the one you want to
+change and restart the server; reads then use that scope too.
 
 > [!TIP]
 > For a single-tenant key, just leave `CHECKPOINT_SCOPE` unset — there is nothing to look
-> up in the portal. Only multi-scope keys need it set explicitly.
+> up in the portal. Only multi-scope keys need it set, before they can make changes.
 
 ## Example prompts
 
-- *"How many phishing emails did we get today?"* → `events_query` with `count_only`.
+- *"How many phishing emails did we get today?"* → `events_query` with `count_only`
+  and an `eventTypes` filter; `recordsNumber` is the answer.
 - *"Find the email from `sender@example.com` to me on June 4th."* → `entities_find`.
 - *"Quarantine event `<id>`, then restore it."* → `events_action` (quarantine → restore).
 - *"Block the sender `bad@example.com`."* / *"Remove that block."* → `exceptions_create` / `exceptions_delete`.

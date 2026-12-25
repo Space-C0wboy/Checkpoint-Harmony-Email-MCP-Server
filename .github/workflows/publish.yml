@@ -28,13 +28,17 @@ jobs:
             exit 1
           fi
       - name: Test
+        # Tests run from src: installing the project would build it with unlocked build dependencies.
+        env:
+          PYTHONPATH: src
         run: |
-          uv sync --locked --extra dev
-          uv run --locked pytest -v
+          uv sync --locked --extra dev --no-install-project
+          uv run --no-sync pytest -v
       - name: Build distributions
-        run: uv build
-      - name: Check distributions
-        run: uvx twine==7.0.0 check dist/*
+        # Only the build backend versions and hashes in uv.lock may run here. The publish action runs twine check.
+        run: |
+          uv export --locked --only-group build --no-emit-project -o "$RUNNER_TEMP/build-constraints.txt"
+          uv build --build-constraints "$RUNNER_TEMP/build-constraints.txt" --require-hashes
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
