@@ -1,11 +1,14 @@
+import asyncio
 import time as _time
 from datetime import UTC, datetime
 
 import httpx
+import pytest
 import respx
 
 from checkpoint_harmony_mcp.client import HarmonyClient
 from checkpoint_harmony_mcp.config import Settings
+from checkpoint_harmony_mcp.errors import HarmonyError
 from checkpoint_harmony_mcp.tools._common import (
     TokenBucket,
     aggregate_action_results,
@@ -13,6 +16,16 @@ from checkpoint_harmony_mcp.tools._common import (
     paginate,
     wait_for_task,
 )
+
+
+def test_default_window_counts_back_from_end_date():
+    assert default_window(None, "2026-03-31T12:00:00Z") == "2026-03-01T12:00:00Z"
+    assert default_window(None, "2026-03-31") == "2026-03-01T00:00:00Z"
+    assert default_window(None, "2026-03-31T02:00:00+02:00") == "2026-03-01T00:00:00Z"
+    # a future end_date must not push the start past the last 30 days
+    assert default_window(None, "2999-01-01T00:00:00Z") <= default_window(None)
+    with pytest.raises(HarmonyError, match="ISO 8601"):
+        default_window(None, "last tuesday")
 
 
 def test_default_window_passthrough_and_default():
@@ -136,6 +149,23 @@ async def test_wait_for_task_times_out():
 
 
 @respx.mock
+async def test_wait_for_task_counts_request_time_toward_timeout():
+    _auth()
+
+    async def _slow(request):
+        await asyncio.sleep(30)
+        return httpx.Response(200, json={})
+
+    respx.get(f"{API}/v1.0/task/T1").mock(side_effect=_slow)
+    async with HarmonyClient(_settings()) as c:
+        start = _time.monotonic()
+        out = await wait_for_task(c, "T1", timeout=0, interval=0)
+    assert _time.monotonic() - start < 5
+    assert out["status"] == "unknown"
+    assert out["timedOut"] is True
+
+
+@respx.mock
 async def test_paginate_not_truncated_when_cap_equals_total():
     _auth()
     respx.post(f"{API}/v1.0/search/query").mock(
@@ -163,6 +193,15 @@ async def test_token_bucket_throttles_to_rate():
         await b.acquire()
     elapsed = _time.monotonic() - start
     assert elapsed >= 0.9, f"expected throttling, took only {elapsed:.2f}s"
+
+
+async def test_token_bucket_throttles_parallel_callers():
+    # 5 callers at 20/sec, burst 1: the last one needs 4 refills, about 0.2s
+    b = TokenBucket(rate_per_sec=20.0, burst=1)
+    start = _time.monotonic()
+    await asyncio.gather(*(b.acquire() for _ in range(5)))
+    elapsed = _time.monotonic() - start
+    assert elapsed >= 0.17, f"expected throttling, took only {elapsed:.2f}s"
 
 
 @respx.mock

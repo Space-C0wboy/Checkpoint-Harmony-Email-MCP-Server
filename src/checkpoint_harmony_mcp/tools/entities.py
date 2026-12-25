@@ -1,6 +1,6 @@
 import base64
 import json
-import re
+from email.message import Message
 from typing import Any
 
 from ..client import HarmonyClient
@@ -20,19 +20,14 @@ from ._common import (
     require_confirm,
 )
 
-_FILENAME_RE = re.compile(r'filename\*?=("([^"]+)"|([^;]+))', re.IGNORECASE)
-
 _ACTIONS = ("quarantine", "restore")
 _CONFIRM_ACTIONS = ("restore",)
 
 
 def _parse_filename(disposition: str | None, entity_id: str) -> str:
-    if not disposition:
-        return f"{entity_id}.eml"
-    m = _FILENAME_RE.search(disposition)
-    if not m:
-        return f"{entity_id}.eml"
-    return (m.group(2) or m.group(3) or f"{entity_id}.eml").strip()
+    header = Message()
+    header["Content-Disposition"] = disposition or ""
+    return header.get_filename() or f"{entity_id}.eml"
 
 
 def _compact_entity(entity: dict[str, Any]) -> dict[str, Any]:
@@ -189,7 +184,7 @@ async def entities_find(
             "truncated": False,
         }
 
-    ent_filter: dict[str, Any] = {"saas": saas, "startDate": default_window(start_date)}
+    ent_filter: dict[str, Any] = {"saas": saas, "startDate": default_window(start_date, end_date)}
     if end_date:
         ent_filter["endDate"] = end_date
 

@@ -84,13 +84,23 @@ def path_segment(value: Any) -> str:
 _DEFAULT_WINDOW_DAYS = 30
 
 
-def default_window(start_date: str | None) -> str:
+def default_window(start_date: str | None, end_date: str | None = None) -> str:
     """Return ``start_date`` if provided, else an ISO-8601 UTC timestamp
-    ``_DEFAULT_WINDOW_DAYS`` days in the past. Server-side filtering makes a wide
-    default window cheap, so callers need not always specify a date."""
+    ``_DEFAULT_WINDOW_DAYS`` days before ``end_date`` (or now, if that is earlier or
+    there is no ``end_date``). Server-side filtering makes a wide default window cheap,
+    so callers need not always specify a date."""
     if start_date:
         return start_date
-    past = datetime.now(UTC) - timedelta(days=_DEFAULT_WINDOW_DAYS)
+    end = datetime.now(UTC)
+    if end_date:
+        try:
+            given = datetime.fromisoformat(end_date)
+        except ValueError:
+            raise HarmonyError(
+                f"end_date {end_date!r} is not ISO 8601: fix it or also set start_date"
+            ) from None
+        end = min(end, given if given.tzinfo else given.replace(tzinfo=UTC))
+    past = end.astimezone(UTC) - timedelta(days=_DEFAULT_WINDOW_DAYS)
     return past.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -126,23 +136,31 @@ def apply_view(
     return out
 
 
-_ENTITY_TOKEN = re.compile(r"#(\{.*?\})", re.DOTALL)
+_JSON = json.JSONDecoder()
+# shortcut: a longer token stays raw. The cap keeps many bad tokens from costing quadratic time.
+_MAX_TOKEN = 10_000
 
 
 def clean_description(text):
     """Replace Harmony embedded-entity tokens (``#{...json...}``) with their human
-    label, leaving surrounding text intact. Non-strings / token-free text pass through."""
+    label, leaving surrounding text intact. A token that is not valid JSON stays as it is.
+    Non-strings / token-free text pass through."""
     if not isinstance(text, str) or "#{" not in text:
         return text
-
-    def _repl(m: "re.Match[str]") -> str:
+    out: list[str] = []
+    done = 0
+    start = text.find("#{")
+    while start != -1:
+        # The decoder finds the end of the token: a "}" may sit in a label or a nested object.
         try:
-            obj = json.loads(m.group(1))
-        except ValueError:
-            return ""
-        return str(obj.get("label") or obj.get("display") or "")
-
-    return _ENTITY_TOKEN.sub(_repl, text)
+            obj, size = _JSON.raw_decode(text[start + 1 : start + 1 + _MAX_TOKEN])
+        except (ValueError, RecursionError):
+            start = text.find("#{", start + 2)
+            continue
+        out += text[done:start], str(obj.get("label") or obj.get("display") or "")
+        done = end = start + 1 + size
+        start = text.find("#{", end)
+    return "".join(out) + text[done:]
 
 
 def _cmp(actual: Any, expected: str, mode: str) -> bool:
@@ -242,17 +260,31 @@ async def count_histogram(client, path, request_data, key):
 
 async def wait_for_task(client, task_id, timeout=60, interval=5):
     """Poll /v1.0/task/{task_id}, normalizing status, until terminal or ``timeout``
-    seconds. Returns the normalized status dict; sets ``timedOut`` True on timeout."""
-    elapsed = 0
+    seconds. Returns the normalized status dict; sets ``timedOut`` True on timeout.
+    Request time counts toward ``timeout``; the last poll may run past it by up to
+    ``interval`` seconds (at least 1). Status is ``unknown`` if no poll answered in time."""
+    deadline = _time_mod.monotonic() + timeout
+    norm = {
+        "status": "unknown",
+        "message": "task status not read before the timeout. The action was accepted: check "
+        "events_get_task_status before repeating it.",
+    }
     while True:
-        norm = normalize_task_status(await client.get(f"/v1.0/task/{path_segment(task_id)}"))
+        # A slow or retried request must not outlast the deadline.
+        limit = max(deadline - _time_mod.monotonic(), interval, 1)
+        try:
+            task = await asyncio.wait_for(client.get(f"/v1.0/task/{path_segment(task_id)}"), limit)
+        except TimeoutError:
+            break
+        norm = normalize_task_status(task)
         if norm["status"] in ("completed", "failed"):
             return norm
-        if elapsed >= timeout:
-            norm["timedOut"] = True
-            return norm
-        await asyncio.sleep(interval)
-        elapsed += interval
+        remaining = deadline - _time_mod.monotonic()
+        if remaining <= 0:
+            break
+        await asyncio.sleep(min(interval, remaining))
+    norm["timedOut"] = True
+    return norm
 
 
 async def aggregate_action_results(
@@ -335,8 +367,7 @@ class TokenBucket:
             if self._tokens >= 1.0:
                 self._tokens -= 1.0
                 return
-            wait = (1.0 - self._tokens) / self._rate
-        await asyncio.sleep(wait)
-        async with self._lock:
+            # Sleep with the lock held, so parallel callers queue for one slot each.
+            await asyncio.sleep((1.0 - self._tokens) / self._rate)
             self._tokens = 0.0
             self._last = _time_mod.monotonic()

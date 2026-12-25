@@ -120,6 +120,36 @@ async def test_429_raises_rate_limit_error():
 
 
 @respx.mock
+@pytest.mark.parametrize("method", ["get", "get_bytes"])
+@pytest.mark.parametrize(
+    ("header", "waits"),
+    [
+        ("5", [5.0, 5.0]),
+        ("Wed, 21 Oct 2026 07:28:00 GMT", [1.0, 1.0]),
+        ("-5", [1.0, 1.0]),
+        ("nan", [1.0, 1.0]),
+        ("3600", []),
+        ("inf", []),
+    ],
+)
+async def test_429_retry_after_is_parsed_and_capped(monkeypatch, method, header, waits):
+    _auth_route()
+    respx.get(f"{API_URL}/v1.0/event/E1").mock(
+        return_value=httpx.Response(429, headers={"Retry-After": header})
+    )
+    slept: list[float] = []
+
+    async def fake_sleep(seconds):
+        slept.append(seconds)
+
+    monkeypatch.setattr("asyncio.sleep", fake_sleep)
+    async with HarmonyClient(_settings()) as client:
+        with pytest.raises(RateLimitError):
+            await getattr(client, method)("/v1.0/event/E1")
+    assert slept == waits
+
+
+@respx.mock
 async def test_500_raises_api_error():
     _auth_route()
     respx.get(f"{API_URL}/v1.0/event/E1").mock(

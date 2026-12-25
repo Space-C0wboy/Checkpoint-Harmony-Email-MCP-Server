@@ -617,6 +617,22 @@ async def test_events_find_not_truncated_when_fully_scanned():
 
 
 @respx.mock
+async def test_events_find_truncated_when_last_page_is_cut():
+    _auth()
+    ev = {**_event("E1"), "senderAddress": "bad@x.com"}
+    respx.post(f"{API_URL}/v1.0/event/query").mock(
+        return_value=httpx.Response(
+            200, json={"responseEnvelope": {"recordsNumber": 3}, "responseData": [ev, ev, ev]}
+        )
+    )
+    out = await events.events_find(
+        _settings(), sender="bad@x.com", start_date="2026-06-01T00:00:00Z", limit=2
+    )
+    assert len(out["matches"]) == 2
+    assert out["truncated"] is True
+
+
+@respx.mock
 @pytest.mark.parametrize("poll_fails", [True, False])
 async def test_events_action_survives_failed_follow_up_reads(poll_fails):
     """The action was accepted, so a failed poll or entity read must not raise or say failed."""
