@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format is based on
 - With an API key that has several scopes and a blank `CHECKPOINT_SCOPE`, every write is now refused with an error that lists the scopes. Since 0.2.0 it was sent with all of them. Reads still cover every scope. To make changes, set `CHECKPOINT_SCOPE` and restart the server.
 
 ### Fixed
+- The client-side rate limit now holds for parallel calls: each waits for its own slot. Callers that found the bucket empty used to go together, so parallel exception writes could exceed the documented rate.
 - A rate limit reply (429) whose `Retry-After` is a date or otherwise not a usable number now waits 1 second and retries, instead of failing with "could not convert string to float". A wait longer than 30 seconds is no longer slept through: the call fails at once with a rate limit error that names the wait.
 - `events_find` now sets `truncated: true` when `limit` cuts the matches on the last page of the search. It reported `false` there.
 - `events_find` and `entities_find` with only `end_date` now search the 30 days before it. The start was always 30 days before now, so an older `end_date` gave an impossible range. An `end_date` that is not ISO 8601 is now refused unless `start_date` is set.

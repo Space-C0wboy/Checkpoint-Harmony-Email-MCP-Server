@@ -1,3 +1,4 @@
+import asyncio
 import time as _time
 from datetime import UTC, datetime
 
@@ -175,6 +176,15 @@ async def test_token_bucket_throttles_to_rate():
         await b.acquire()
     elapsed = _time.monotonic() - start
     assert elapsed >= 0.9, f"expected throttling, took only {elapsed:.2f}s"
+
+
+async def test_token_bucket_throttles_parallel_callers():
+    # 5 callers at 20/sec, burst 1: the last one needs 4 refills, about 0.2s
+    b = TokenBucket(rate_per_sec=20.0, burst=1)
+    start = _time.monotonic()
+    await asyncio.gather(*(b.acquire() for _ in range(5)))
+    elapsed = _time.monotonic() - start
+    assert elapsed >= 0.17, f"expected throttling, took only {elapsed:.2f}s"
 
 
 @respx.mock

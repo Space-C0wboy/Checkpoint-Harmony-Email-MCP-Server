@@ -345,8 +345,7 @@ class TokenBucket:
             if self._tokens >= 1.0:
                 self._tokens -= 1.0
                 return
-            wait = (1.0 - self._tokens) / self._rate
-        await asyncio.sleep(wait)
-        async with self._lock:
+            # Sleep with the lock held, so parallel callers queue for one slot each.
+            await asyncio.sleep((1.0 - self._tokens) / self._rate)
             self._tokens = 0.0
             self._last = _time_mod.monotonic()
