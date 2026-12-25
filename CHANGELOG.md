@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format is based on
 - With an API key that has several scopes and a blank `CHECKPOINT_SCOPE`, every write is now refused with an error that lists the scopes. Since 0.2.0 it was sent with all of them. Reads still cover every scope. To make changes, set `CHECKPOINT_SCOPE` and restart the server.
 
 ### Fixed
+- `scripts/run.sh http` and `scripts\run.ps1 http` without a port now use `MCP_HTTP_PORT`. They always passed `--port 8765`, which overrode the setting.
 - A lowercase `LOG_LEVEL` such as `info` no longer stops the server from starting.
 - `entities_download` now decodes an encoded `filename*=UTF-8''...` header. The name came back with the `UTF-8''` prefix and percent escapes in it.
 - Event descriptions are no longer mangled when an embedded token has a `}` in its label or a nested object, so `events_find` with `text_contains` matches them. A token that is not valid JSON now stays in the text instead of being removed.
