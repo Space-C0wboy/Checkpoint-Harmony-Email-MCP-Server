@@ -252,17 +252,31 @@ async def count_histogram(client, path, request_data, key):
 
 async def wait_for_task(client, task_id, timeout=60, interval=5):
     """Poll /v1.0/task/{task_id}, normalizing status, until terminal or ``timeout``
-    seconds. Returns the normalized status dict; sets ``timedOut`` True on timeout."""
-    elapsed = 0
+    seconds. Returns the normalized status dict; sets ``timedOut`` True on timeout.
+    Request time counts toward ``timeout``; the last poll may run past it by up to
+    ``interval`` seconds (at least 1). Status is ``unknown`` if no poll answered in time."""
+    deadline = _time_mod.monotonic() + timeout
+    norm = {
+        "status": "unknown",
+        "message": "task status not read before the timeout. The action was accepted: check "
+        "events_get_task_status before repeating it.",
+    }
     while True:
-        norm = normalize_task_status(await client.get(f"/v1.0/task/{path_segment(task_id)}"))
+        # A slow or retried request must not outlast the deadline.
+        limit = max(deadline - _time_mod.monotonic(), interval, 1)
+        try:
+            task = await asyncio.wait_for(client.get(f"/v1.0/task/{path_segment(task_id)}"), limit)
+        except TimeoutError:
+            break
+        norm = normalize_task_status(task)
         if norm["status"] in ("completed", "failed"):
             return norm
-        if elapsed >= timeout:
-            norm["timedOut"] = True
-            return norm
-        await asyncio.sleep(interval)
-        elapsed += interval
+        remaining = deadline - _time_mod.monotonic()
+        if remaining <= 0:
+            break
+        await asyncio.sleep(min(interval, remaining))
+    norm["timedOut"] = True
+    return norm
 
 
 async def aggregate_action_results(

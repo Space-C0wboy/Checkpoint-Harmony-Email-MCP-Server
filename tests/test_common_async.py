@@ -149,6 +149,23 @@ async def test_wait_for_task_times_out():
 
 
 @respx.mock
+async def test_wait_for_task_counts_request_time_toward_timeout():
+    _auth()
+
+    async def _slow(request):
+        await asyncio.sleep(30)
+        return httpx.Response(200, json={})
+
+    respx.get(f"{API}/v1.0/task/T1").mock(side_effect=_slow)
+    async with HarmonyClient(_settings()) as c:
+        start = _time.monotonic()
+        out = await wait_for_task(c, "T1", timeout=0, interval=0)
+    assert _time.monotonic() - start < 5
+    assert out["status"] == "unknown"
+    assert out["timedOut"] is True
+
+
+@respx.mock
 async def test_paginate_not_truncated_when_cap_equals_total():
     _auth()
     respx.post(f"{API}/v1.0/search/query").mock(
